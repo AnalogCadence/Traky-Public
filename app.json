@@ -7,7 +7,7 @@
       "expo-secure-store",
       "./plugins/with-local-notifications-only.js"
     ],
-    "version": "1.0.8",
+    "version": "1.0.9",
     "orientation": "default",
     "userInterfaceStyle": "light",
     "platforms": [
@@ -19,7 +19,7 @@
     "ios": {
       "userInterfaceStyle": "automatic",
       "supportsTablet": true,
-      "buildNumber": "33",
+      "buildNumber": "34",
       "bundleIdentifier": "app.cueboard.preview",
       "icon": "./assets/traky-ios-icon.png"
     },

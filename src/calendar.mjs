@@ -92,7 +92,7 @@ export function groupCalendarEpisodes(rows,now=new Date(),limit=Infinity){
   const date=dateFormat.format(day);
   const airtime=hasTime?timeFormat.format(day):'TIME TBA';
   const inMonth=day.getFullYear()===now.getFullYear()&&day.getMonth()===now.getMonth();
-  const index=countdown.days<=endOfWeek?0:inMonth?1:2;
+  const index=!inMonth?2:countdown.days<=endOfWeek?0:1;
   return [{...row,releaseAt:hasTime?row.at:undefined,date,airtime,countdown,index,
    sortTime:hasTime?+day:Infinity}];
  }).sort((a,b)=>a.countdown.days-b.countdown.days||a.sortTime-b.sortTime||

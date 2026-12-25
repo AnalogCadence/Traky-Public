@@ -75,9 +75,9 @@ test('the week boundary moves tomorrow into this month and grouping follows the 
  assert.deepEqual(groups[0].rows[0].countdown,{days:1});
 });
 
-test('week has priority over month at year-end; later is the next calendar month beyond this week',()=>{
+test('month boundary has priority at year-end; all next-month episodes go in Later',()=>{
  const now=new Date(2026,11,30,9);
  const row=(key,date)=>({key,item:{title:key},episode:{airdate:date}});
  const {groups}=groupCalendarEpisodes([row('later','2027-01-04'),row('week','2027-01-01'),row('today','2026-12-30')],now);
- assert.deepEqual(groups.map(g=>[g.label,g.rows.map(r=>r.key)]),[['THIS WEEK',['today','week']],['LATER',['later']]]);
+ assert.deepEqual(groups.map(g=>[g.label,g.rows.map(r=>r.key)]),[['THIS WEEK',['today']],['LATER',['week','later']]]);
 });

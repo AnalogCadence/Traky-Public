@@ -1,9 +1,3 @@
-// Capture only intentional horizontal gestures; vertical scrolling stays with the list.
-export const swipeActionWidth=108;
-export const shouldStartWatchSwipe=(dx,dy)=>Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.6;
-export const watchSwipeOffset=(start,dx)=>Math.max(-swipeActionWidth,Math.min(0,start+dx));
-export const settleWatchSwipe=(offset,velocity=0)=>offset<-swipeActionWidth/2||velocity<-.5? -swipeActionWidth:0;
-
 // Trakt's history removal accepts individual watch-event IDs, not episode IDs.
 // Only offer undo when one unique event has the exact episode and timestamp.
 export function exactWatchEventId(rows,episodeId,timestamp){

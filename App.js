@@ -4,8 +4,7 @@ import {SafeAreaProvider,SafeAreaView as PlatformInsets,initialWindowMetrics} fr
 import Storage from '@react-native-async-storage/async-storage';
 import {LinearGradient} from 'expo-linear-gradient';
 import TabShell from './src/TabShell';
-import SwipeWatchCard from './src/SwipeWatchCard';
-import {exactWatchEventId} from './src/swipe-watch.mjs';
+import {exactWatchEventId} from './src/watch-undo.mjs';
 import {clearEpisodeAlerts,useEpisodeAlerts} from './src/TrakyEpisodeAlerts';
 import DetailMenu from './src/DetailMenu';
 import {menuLabel} from './src/menu-style.mjs';
@@ -25,7 +24,7 @@ import {calendarPath,calendarWatchProgress,readCalendar,displayRelease,episodeAi
 import {tabletLayout} from './src/tablet-layout.mjs';
 import {profileDisplayKey,readProfileDetails} from './src/trakt-profile.mjs';
 import {statsWindow,summarizeViewing,viewingSeries,accountViewing,statsLog,rankedTraktShows,historyRowId,watchedShowRowId,collectViewingPages} from './src/viewing-stats.mjs';
-import {mintAccent,palettes,themeMode,themeStorageKey} from './src/theme.mjs';
+import {mintAccent,palettes,themeMode,themeStorageKey,themeChoices,systemColorScheme} from './src/theme.mjs';
 const Theme=createContext(null);
 const useTheme=()=>useContext(Theme);
 const STORAGE='cueboard.v1';
@@ -49,7 +48,7 @@ async function share(m,more=''){const message=`${m.title}${m.year?' ('+m.year+')
 const Txt=({children,style,...rest})=>{const {s}=useTheme();return <Text style={[s.text,style]} {...rest}>{children}</Text>;};
 const Meta=({children,style,...rest})=>{const {s}=useTheme();return <Txt style={[s.meta,style]} {...rest}>{children}</Txt>;};
 const Head=({children})=>{const {s}=useTheme();return <Txt accessibilityRole="header" style={s.heading}>{children}</Txt>;};
-function TextInput(props){const {p,mode}=useTheme();return <RNTextInput keyboardAppearance={mode} placeholderTextColor={p.dim} {...props}/>;}
+function TextInput(props){const {p,mode}=useTheme();return <RNTextInput keyboardAppearance={systemColorScheme(mode)} placeholderTextColor={p.dim} {...props}/>;}
 function Btn({text,onPress,primary=false,style,textStyle,label,disabled=false,menuCase=true}){
  const {s,p}=useTheme();
  return <Pressable disabled={disabled} accessibilityRole="button" accessibilityLabel={label??text} accessibilityState={{disabled}} onPress={onPress} style={({pressed})=>[s.btn,iosButtons&&s.iosButton,primary&&(iosButtons?s.iosButtonEmphasis:s.primary),style,pressed&&s.pressed,disabled&&{opacity:.48}]}>
@@ -111,6 +110,16 @@ function MediaRail({title,items,open,empty,columns=0,outlined=false}){
    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingRight:2}}>{cards}</ScrollView>}</View>;
 }
 function Empty({title,copy,action,onPress}){const {s,p:{accent}}=useTheme();return <View style={s.empty}><View style={s.emptyMark}><Txt style={{fontSize:23,color:accent}}>▶</Txt></View><Head>{title}</Head><Meta style={{textAlign:'center',lineHeight:20}}>{copy}</Meta>{action&&<Btn text={action} primary onPress={onPress}/>}</View>;}
+function WatchCircle({disabled,label,onMark}){
+ const {p}=useTheme();const [pending,setPending]=useState(false);const lock=useRef(false);
+ const mark=async()=>{if(disabled||lock.current)return;lock.current=true;setPending(true);try{await onMark();}finally{lock.current=false;setPending(false);}};
+ return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:disabled||pending,busy:pending}}
+  disabled={disabled||pending} onPress={mark} style={({pressed})=>({width:44,height:44,alignItems:'center',justifyContent:'center',opacity:disabled&&!pending ? .5 : pressed ? .8 : 1})}>
+  <View style={{width:36,height:36,borderRadius:18,borderWidth:1.4,borderColor:p.accent,backgroundColor:pending?p.accent:p.tint,alignItems:'center',justifyContent:'center'}}>
+   <Text style={{fontSize:22,fontWeight:'700',color:pending?p.onAccent:p.accent}}>✓</Text>
+  </View>
+ </Pressable>;
+}
 function EpisodeCard({children,style}){
  const {s}=useTheme();
  return <View style={[s.episodeCard,style]}>{children}</View>;
@@ -291,11 +300,11 @@ function TrakyApp(){
   if(!themeReady)return;
   if(Platform.OS==='web'){
    const root=globalThis.document?.documentElement;
-   if(root){root.style.colorScheme=mode;root.style.backgroundColor=paper;}
-  }else Appearance.setColorScheme?.(mode);
+   if(root){root.style.colorScheme=systemColorScheme(mode);root.style.backgroundColor=paper;}
+  }else Appearance.setColorScheme?.(systemColorScheme(mode));
  },[mode,paper,themeReady]);
- const changeDark=async enabled=>{
-  const next=enabled?'dark':'light';
+ const changeTheme=async requested=>{
+  const next=themeMode(requested);
   setMode(next);
   try{await Storage.setItem(themeStorageKey,next);}catch{setNotice('Could not save appearance on this device.');}
  };
@@ -757,7 +766,7 @@ function TrakyApp(){
    const progressFromGuide=progress(state,m,episodesFor(m));
    const p=strict&&fromAccount?{...(checked?.computed||{}),next:checked?.episode}: {...progressFromGuide,next:checked?.episode||progressFromGuide.next};
    const disabled=fromAccount&&(syncBusy||queueLoading);
-   const renderCard=({mark,reveal}={})=><EpisodeCard>
+   return <EpisodeCard>
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${m.title}`} onPress={()=>open(m)} style={[s.row,{gap:9}]}>
       <Poster media={m} style={{width:30,height:43,borderRadius:6}}/>
       <View style={{flex:1}}><Txt style={s.watchTitle}>{m.title} <Meta>{m.year}</Meta></Txt>
@@ -765,13 +774,13 @@ function TrakyApp(){
       </View><Meta>{p.total?`${p.watched} / ${p.total}${strict&&fromAccount||episodeCache[m.key]?'':'*'}`:p.next?'Up next':'Series'}</Meta>
     </Pressable>
     <View style={[s.row,{gap:10,marginTop:9}]}>
-     <Pressable accessibilityRole="button" accessibilityLabel={p.next?`Open ${p.next.name}`:`View ${m.title}`} accessibilityActions={p.next&&mark&&!disabled?[{name:'markWatched',label:'Mark as watched'}]:undefined} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==='markWatched')mark?.();}} onLongPress={p.next&&reveal&&!disabled?reveal:undefined} style={[s.row,{gap:9,flex:1}]} onPress={()=>{open(m);if(p.next)setEpisode(p.next);}}>
+     <Pressable accessibilityRole="button" accessibilityLabel={p.next?`Open ${p.next.name}`:`View ${m.title}`} style={[s.row,{gap:9,flex:1}]} onPress={()=>{open(m);if(p.next)setEpisode(p.next);}}>
       <Poster media={m} art={p.next?.image} episode={p.next} banner style={{width:91,height:51,borderRadius:8}}/>
       <View style={{flex:1,gap:3}}><Meta>{p.next?code(p.next):episodeCache[m.key]?'UP TO DATE':'EPISODE GUIDE'}</Meta><Txt numberOfLines={2} style={{fontWeight:'700'}}>{p.next?.name||'View episodes'}</Txt></View>
      </Pressable>
+     {p.next&&<WatchCircle key={epKey(m,p.next)} disabled={disabled} label={`Mark ${p.next.name} as watched`} onMark={()=>log(m,p.next,today(),true)}/>}
     </View>
    </EpisodeCard>;
-   return p.next?<SwipeWatchCard key={epKey(m,p.next)} disabled={disabled} onMark={()=>log(m,p.next,today(),true)} accent={theme.p.accent} onAccent={theme.p.onAccent} surface={theme.p.episodeCard}>{renderCard}</SwipeWatchCard>:renderCard();
  }
  const episodeAirDate=Platform.OS==='ios'?episodeAirLabel(episode):'';
  const episodeNotReleased=!!episode?.calendarUpcoming&&(Number.isFinite(episode.releaseAt)?episode.releaseAt>Date.now():episode.airdate>today());
@@ -830,7 +839,7 @@ function TrakyApp(){
    result.rows.filter(({item})=>canShow(item));
   const {groups,total}=groupCalendarEpisodes(content,new Date(calendarNow),calendarLimit);
   const loading=localCalendar?upNextLoading:result.loading;
-   return <><Head>{showScope?'Upcoming episodes':'Upcoming'}</Head>
+   return <>{showScope&&<Head>Calendar</Head>}
     {showScope&&<Choices values={['My shows','All shows']} active={calendarView} set={setCalendarView}/>}
     {showScope&&<Meta>{all?`All TV releases in the next ${globalDays} days.`:traktSession?`Trakt release dates for your watched and saved shows over the next ${personalDays} days.`:'Release dates already available for your saved shows. Connect Trakt for your full calendar.'}</Meta>}
     {loading&&!total?<View style={{paddingVertical:20,alignItems:'center'}}><ActivityIndicator size="small" color={accent} accessibilityLabel="Loading upcoming episodes"/></View>:
@@ -867,11 +876,18 @@ function TrakyApp(){
    <Btn text="Back to settings" onPress={()=>setSheet({mode:'settings'})}/>
   </>;
   if(sheet.mode==='settings')return <><Head>SETTINGS</Head><Head>APPEARANCE</Head>
-   <View style={[s.note,s.space]}><View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>DARK MODE</Txt><Meta>Use a dark appearance throughout Traky.</Meta></View>
-    <Switch accessibilityLabel="Dark Mode" value={mode==='dark'} onValueChange={changeDark} disabled={!themeReady} trackColor={{false:p.switchOff,true:accent}} thumbColor={mode==='dark'?p.onAccent:undefined} ios_backgroundColor={p.switchOff}/>
+   <View style={s.note}><Txt style={{fontWeight:'750'}}>THEME</Txt>
+    {themeChoices.map(choice=>{
+     const chosen=mode===choice.value;
+     return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityState={{checked:chosen,disabled:!themeReady}} disabled={!themeReady}
+      onPress={()=>changeTheme(choice.value)} style={({pressed})=>[s.themeChoice,chosen&&{borderColor:accent},pressed&&s.pressed]}>
+      <View style={[s.themeSwatch,{backgroundColor:palettes[choice.value].paper}]}/><Txt style={{flex:1,fontWeight:'700'}}>{menuLabel(choice.label)}</Txt>
+      <Txt style={{color:chosen?accent:p.dim,fontSize:20}}>{chosen?'✓':'○'}</Txt>
+     </Pressable>;
+    })}
    </View>
    <View style={[s.note,s.space]}><View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>SHOW PROFILE PHOTO AND BIO</Txt><Meta>Show these details from your connected Trakt account in your Profile tab. This doesn’t change your Trakt privacy settings.</Meta></View>
-    <Switch accessibilityLabel="Show profile photo and bio" value={showProfile} onValueChange={changeProfileDisplay} disabled={!profileReady} trackColor={{false:p.switchOff,true:accent}} thumbColor={mode==='dark'?p.onAccent:undefined} ios_backgroundColor={p.switchOff}/>
+    <Switch accessibilityLabel="Show profile photo and bio" value={showProfile} onValueChange={changeProfileDisplay} disabled={!profileReady} trackColor={{false:p.switchOff,true:accent}} thumbColor={mode!=='light'?p.onAccent:undefined} ios_backgroundColor={p.switchOff}/>
    </View>{Platform.OS==='ios'&&<Btn text="Hidden and dropped shows" onPress={()=>setSheet({mode:'showPreferences'})}/>} {renderTraktSettings()}
    {Platform.OS==='ios'&&<><Head>NOTIFICATIONS</Head><View style={[s.note,s.space]}>
     <View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>NEW EPISODE ALERTS</Txt><Meta>{traktSession?'Get an alert at the scheduled airtime for shows in your Trakt calendar. Open Traky regularly to keep the schedule current.':'Connect Trakt to get alerts for shows in your personal calendar.'}</Meta>
@@ -1021,7 +1037,7 @@ function TrakyApp(){
    {watchUndo&&!overlay?<View style={[s.toast,s.undoToast]}><Txt style={{color:'#fff'}}>Marked watched</Txt><Pressable disabled={syncBusy} accessibilityRole="button" accessibilityLabel="Undo mark as watched" onPress={undoWatch} hitSlop={10}><Txt style={{color:accent,fontWeight:'750'}}>UNDO</Txt></Pressable></View>:!!notice&&!overlay&&<View accessibilityRole="alert" style={s.toast}><Txt style={{color:'#fff'}}>{notice}</Txt></View>}
    <Modal visible={!!overlay} presentationStyle="fullScreen" statusBarTranslucent={Platform.OS==='android'} navigationBarTranslucent={Platform.OS==='android'} animationType="fade" onRequestClose={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}>
     <ModalInsets style={s.modal}><View style={[s.frame,width>760&&{maxWidth:700}]}><View style={[s.space,s.modalBar]}>
-     <Btn text="‹  Back" label="Back" onPress={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}/>{useDetailMenu?<DetailMenu groups={groups} onAction={detailAction} accent={accent} mode={mode}/>:<Meta>TRAKY</Meta>}
+     <Btn text="‹  Back" label="Back" onPress={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}/>{useDetailMenu?<DetailMenu groups={groups} onAction={detailAction} accent={accent} mode={systemColorScheme(mode)}/>:<Meta>TRAKY</Meta>}
     </View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.contents} alwaysBounceVertical={sheet?.mode==='calendar'?true:undefined} refreshControl={sheet?.mode==='calendar'?refreshControl:undefined}>
      {!!sheet?renderSheet():detail&&<>
@@ -1072,6 +1088,7 @@ return StyleSheet.create({
  section:{gap:9},
  poster:{borderRadius:10,overflow:'hidden',backgroundColor:'#252525',justifyContent:'flex-end'},artRing:{position:'absolute',top:'11%',right:'-20%',width:'95%',aspectRatio:1,borderWidth:15,borderColor:mintAccent+'26',borderRadius:200},artSlash:{position:'absolute',width:'112%',height:'20%',backgroundColor:mintAccent+'22',top:'25%',left:'-20%',transform:[{rotate:'-32deg'}]},artTitle:{color:'#fff',fontSize:17,fontWeight:'840',lineHeight:18,paddingHorizontal:7,paddingBottom:9,letterSpacing:-.35},railTitle:{fontWeight:'740',marginTop:5,lineHeight:17},
  dock:{borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:line,backgroundColor:paper,paddingTop:4,paddingBottom:6},dockItems:{flexDirection:'row',width:'100%',alignSelf:'center',alignItems:'center'},tabletDock:{maxWidth:680},tab:{flex:1,minHeight:49,alignItems:'center',justifyContent:'center',gap:3},tabIcon:{color:p.tabInactive,fontSize:21,lineHeight:23},active:{color:p.tabActive,fontWeight:'850'},empty:{backgroundColor:p.subtle,borderRadius:16,padding:20,alignItems:'center',gap:11},emptyMark:{height:44,width:44,borderRadius:22,backgroundColor:p.tint,alignItems:'center',justifyContent:'center'},
+ themeChoice:{flexDirection:'row',alignItems:'center',gap:12,borderWidth:1,borderColor:p.episodeEdge,borderRadius:16,padding:12},themeSwatch:{width:30,height:30,borderRadius:9,borderWidth:1,borderColor:p.edge},
  episodeCard:{backgroundColor:p.episodeCard,borderColor:p.episodeEdge,borderWidth:1,borderRadius:26,padding:14,gap:10,minWidth:0},
  episodeRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  calendarCountdownRow:{flexDirection:'row',alignItems:'center',gap:10},calendarMain:{flex:1,minWidth:0,gap:10},
