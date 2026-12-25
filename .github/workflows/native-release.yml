@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: traky-iphone-release
+  group: traky-personal-release
   cancel-in-progress: false
 
 env:
@@ -15,13 +15,16 @@ env:
   EXPO_NO_TELEMETRY: '1'
 
 jobs:
-  ios:
+  personal:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: macos-26-intel
     timeout-minutes: 50
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -53,30 +56,16 @@ jobs:
           ditto "$app" "$RUNNER_TEMP/traky-package/Payload/Traky.app"
           (cd "$RUNNER_TEMP/traky-package" && zip -qry "$GITHUB_WORKSPACE/release/Traky-$VERSION-unsigned.ipa" Payload)
           unzip -tq "release/Traky-$VERSION-unsigned.ipa"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: traky-ios
-          path: release/*.ipa
-          if-no-files-found: error
-          retention-days: 3
-
-  release:
-    needs: ios
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: traky-ios
-          path: release
-      - name: Store verified IPA as a draft
+      - name: Store verified package as a private draft
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.ios.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          test -s "release/Traky-$VERSION-unsigned.ipa"
-          ( cd release && sha256sum *.ipa > SHA256SUMS.txt )
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Traky v$VERSION" --draft --notes "Unsigned iPhone IPA. Sign using your existing sideloading tool. iOS uses Trakt development authentication; this is not an App Store release." "release/Traky-$VERSION-unsigned.ipa" release/SHA256SUMS.txt
+          file="release/Traky-$VERSION-unsigned.ipa"
+          test -s "$file"
+          (cd release && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Traky v$VERSION" --draft --notes "Personal unsigned package. Sign with your existing sideloading tool. Not a public distribution." "$file" release/SHA256SUMS.txt
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -Fx true
