@@ -1,0 +1,100 @@
+name: Traky Android sign and release
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: Successful Traky Android native compile check run ID
+        required: true
+        type: string
+      publish:
+        description: Publish signed Android APK to GitHub Releases
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: traky-android-production-sign
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    environment: android-production-signing
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.candidate_run_id }}
+      PUBLISH: ${{ inputs.publish }}
+      EXPECTED_CERT: 4405464e6989285ea47795b7fe47e42e1a5d8d8543027bf2f97a20a0d14a7aeb
+    steps:
+      - name: Verify candidate source and download APK
+        id: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/traky-run.json"
+          jq -e '.name == "Traky Android native compile check" and .head_branch == "main" and .status == "completed" and .conclusion == "success" and (.path | startswith(".github/workflows/android-ci.yml"))' "$RUNNER_TEMP/traky-run.json" >/dev/null
+          sha="$(jq -r '.head_sha' "$RUNNER_TEMP/traky-run.json")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/contents/app.json?ref=$sha" --jq '.content' | base64 -d > "$RUNNER_TEMP/traky-app.json"
+          jq -e '.expo.android.package == "app.cueboard.preview" and (.expo.version | test("^[0-9]+[.][0-9]+[.][0-9]+$")) and (.expo.android.versionCode | type == "number")' "$RUNNER_TEMP/traky-app.json" >/dev/null
+          version="$(jq -r '.expo.version' "$RUNNER_TEMP/traky-app.json")"
+          code="$(jq -r '.expo.android.versionCode' "$RUNNER_TEMP/traky-app.json")"
+          [[ "$code" =~ ^[1-9][0-9]*$ ]]
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name traky-android-candidate-NOT-FOR-INSTALL --dir "$RUNNER_TEMP/candidate"
+          apk="$RUNNER_TEMP/candidate/Traky-$version-candidate-NOT-FOR-INSTALL.apk"
+          test -s "$apk"
+          ( cd "$RUNNER_TEMP/candidate" && sha256sum -c SHA256SUMS.txt )
+          sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$sdk/aapt" dump badging "$apk" | grep -F "package: name='app.cueboard.preview' versionCode='$code' versionName='$version'"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+          if [[ "$PUBLISH" == "true" ]] && gh release view "v$version-android" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "This version already has an Android release; refusing to overwrite." >&2
+            exit 1
+          fi
+      - name: Sign only with the approved key and verify signature
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CANDIDATE: ${{ steps.candidate.outputs.apk }}
+          SDK: ${{ steps.candidate.outputs.sdk }}
+          VERSION: ${{ steps.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$ANDROID_KEYSTORE_BASE64" && test -n "$ANDROID_KEYSTORE_PASSWORD"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$key"
+          mkdir -p release
+          "$SDK/zipalign" -f -P 16 4 "$CANDIDATE" "$RUNNER_TEMP/traky-aligned.apk"
+          "$SDK/apksigner" sign --ks "$key" --ks-key-alias traky --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "release/Traky-$VERSION-Android.apk" "$RUNNER_TEMP/traky-aligned.apk"
+          "$SDK/apksigner" verify --verbose --print-certs "release/Traky-$VERSION-Android.apk" | tee "$RUNNER_TEMP/verified-signature.txt"
+          grep -iF "certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/verified-signature.txt"
+          "$SDK/zipalign" -c -P 16 4 "release/Traky-$VERSION-Android.apk"
+          (cd release && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: traky-android-signed
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish Android release if requested
+        if: ${{ inputs.publish }}
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
+          SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          gh release create "v$VERSION-android" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Traky v$VERSION" --latest --notes "Signed Android APK with production Trakt login. iPhone releases remain unpublished." "release/Traky-$VERSION-Android.apk" release/SHA256SUMS.txt

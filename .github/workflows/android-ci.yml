@@ -10,7 +10,6 @@ on:
       - assets/**
       - package.json
       - package-lock.json
-      - .github/workflows/android-ci.yml
 permissions:
   contents: read
 concurrency:
@@ -43,9 +42,12 @@ jobs:
           apk="$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
           test -s "$apk"
           tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='app.cueboard.preview' versionCode='34' versionName='1.0.9'"
+          version=$(node -p "require('./app.json').expo.version")
+          code=$(node -p "require('./app.json').expo.android.versionCode")
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && "$code" =~ ^[1-9][0-9]*$ ]]
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='app.cueboard.preview' versionCode='$code' versionName='$version'"
           mkdir -p candidate
-          cp "$apk" candidate/Traky-1.0.9-candidate-NOT-FOR-INSTALL.apk
+          cp "$apk" candidate/Traky-$version-candidate-NOT-FOR-INSTALL.apk
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:

@@ -14,4 +14,4 @@ Android uses its registered HTTPS App Link and public OAuth client ID. The app m
 
 ## Builds and releases
 
-Android Actions compile checks produce a candidate artifact for verification only, not for installation. Install only the production-signed APK in Releases. Production signing credentials are not stored here. iPhone builds are manual and saved as drafts until production Trakt login is verified. The public source contains no signing credentials or user records.
+Android Actions compile checks produce a candidate artifact for verification only, not for installation. Install only the production-signed APK in Releases. Use the manual **Traky Android sign and release** workflow with a successful native compile-check run ID to sign with the protected `android-production-signing` environment. Select Publish only when a new release is intended. The signing secrets are encrypted by GitHub, restricted to `main`, and are never stored in source code. iPhone builds are manual and saved as drafts until production Trakt login is verified. The public source contains no signing credentials or user records.
