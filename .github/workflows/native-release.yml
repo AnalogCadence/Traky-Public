@@ -73,7 +73,7 @@ jobs:
         with:
           name: traky-ios
           path: release
-      - name: Publish verified IPA
+      - name: Store verified IPA as a draft
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.ios.outputs.version }}
@@ -82,4 +82,4 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
           test -s "release/Traky-$VERSION-unsigned.ipa"
           ( cd release && sha256sum *.ipa > SHA256SUMS.txt )
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Traky v$VERSION" --latest --notes "Unsigned iPhone IPA. Sign using your existing sideloading tool. iOS uses Trakt development authentication; this is not an App Store release." "release/Traky-$VERSION-unsigned.ipa" release/SHA256SUMS.txt
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Traky v$VERSION" --draft --notes "Unsigned iPhone IPA. Sign using your existing sideloading tool. iOS uses Trakt development authentication; this is not an App Store release." "release/Traky-$VERSION-unsigned.ipa" release/SHA256SUMS.txt

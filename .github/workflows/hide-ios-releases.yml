@@ -1,0 +1,31 @@
+name: Hide existing iPhone releases
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/hide-ios-releases.yml]
+permissions:
+  contents: write
+jobs:
+  hide-ios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Convert only confirmed iPhone releases to drafts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for entry in '497601160:v1.0.9' '497569924:v1.0.8' '497524189:v1.0.7'; do
+            id="${entry%%:*}"
+            tag="${entry#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/releases/$id" > "$RUNNER_TEMP/release.json"
+            jq -e --arg tag "$tag" '.tag_name == $tag and (.assets | any(.name | endswith(".ipa"))) and (.assets | all(.name | endswith(".apk") | not)) and .immutable == false' "$RUNNER_TEMP/release.json" >/dev/null
+            if jq -e '.draft' "$RUNNER_TEMP/release.json" >/dev/null; then
+              echo "$tag is already a draft"
+              continue
+            fi
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=true -f make_latest=false --jq '{tag_name,draft,assets:[.assets[].name]}' | tee "$RUNNER_TEMP/hidden.json"
+            jq -e --arg tag "$tag" '.draft == true and .tag_name == $tag' "$RUNNER_TEMP/hidden.json" >/dev/null
+          done
