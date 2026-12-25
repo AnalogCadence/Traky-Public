@@ -1,6 +1,8 @@
 // Keep the route key stable: deep links, state and Trakt sync still use Watchlist.
+export const mobileTabScreens=platform=>platform==='ios'||platform==='android';
+
 export const tabLabel = (platform, key) =>
-  platform === 'ios' && key === 'Watchlist' ? 'Calendar' : key;
+  mobileTabScreens(platform) && key === 'Watchlist' ? 'Calendar' : key;
 
 export const nativeIosTabs = (platform, version) =>
   platform === 'ios' && Number.parseInt(String(version), 10) >= 26;
@@ -31,11 +33,11 @@ export function dockAfterScroll(previous, offset, maxOffset) {
 export const noGenreFilter = 'Any genre';
 const categoryGenres = ['Drama','Sci-fi','Thriller','Comedy','Romance'];
 export const exploreGenres = platform =>
-  platform === 'ios' ? categoryGenres : [noGenreFilter,...categoryGenres];
+  mobileTabScreens(platform) ? categoryGenres : [noGenreFilter,...categoryGenres];
 export const selectExploreGenre = (platform, current, requested) =>
-  platform === 'ios' && current === requested ? noGenreFilter : requested;
+  mobileTabScreens(platform) && current === requested ? noGenreFilter : requested;
 export const explorePosterColumns = (platform, responsive) =>
-  platform === 'ios' ? 3 : responsive;
+  platform === 'ios' ? 3 : platform === 'android' ? (responsive || 3) : responsive;
 
 // iOS keeps Settings in Profile and upcoming releases in Calendar.
-export const minimalIosChrome = platform => platform === 'ios';
+export const minimalIosChrome = mobileTabScreens;

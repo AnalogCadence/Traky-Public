@@ -9,7 +9,7 @@ import {clearEpisodeAlerts,useEpisodeAlerts} from './src/TrakyEpisodeAlerts';
 import DetailMenu from './src/DetailMenu';
 import {menuLabel} from './src/menu-style.mjs';
 import {detailMenuGroups} from './src/detail-menu.mjs';
-import {exploreGenres,explorePosterColumns,minimalIosChrome,nativeIosTabs,selectExploreGenre,tabLabel} from './src/tab-layout.mjs';
+import {exploreGenres,explorePosterColumns,minimalIosChrome,mobileTabScreens,nativeIosTabs,selectExploreGenre,tabLabel} from './src/tab-layout.mjs';
 import {makeState,newId,reduce,sanitizeState,today,validDay,epKey,progress} from './src/model.mjs';
 import {featured,enrich,matchLocal,searchRemote,merge,fetchEpisodes,fetchCast,trending,trakt,trId,folded,genreSeries,tvmazeArtwork,traktArtwork} from './src/catalog.mjs';
 import {authorize,enabled,openSession,fromTrakt,redirectUri} from './src/trakt-web.mjs';
@@ -28,7 +28,7 @@ import {mintAccent,palettes,themeMode,themeStorageKey,themeChoices,systemColorSc
 const Theme=createContext(null);
 const useTheme=()=>useContext(Theme);
 const STORAGE='cueboard.v1';
-const iosButtons=Platform.OS==='ios';
+const iosButtons=mobileTabScreens(Platform.OS);
 const compactHome=minimalIosChrome(Platform.OS);
 const accountLink=redirectUri+'?view=settings';
 function opensAccountSettings(){
@@ -345,7 +345,7 @@ function TrakyApp(){
  const visibleProfile=profileCard?.session===traktSession?profileCard:null;
  const [watchTotals,setWatchTotals]=useState(null),[watchTotalsRetry,setWatchTotalsRetry]=useState(0);
  const [calendarView,setCalendarView]=useState('My shows'),[calendarRetry,setCalendarRetry]=useState(0),[calendarLimit,setCalendarLimit]=useState(40);
- const calendarTab=Platform.OS==='ios'&&tab==='Watchlist'&&!query.trim();
+ const calendarTab=mobileTabScreens(Platform.OS)&&tab==='Watchlist'&&!query.trim();
  const calendarOpen=calendarTab||sheet?.mode==='calendar';
  const [calendarNow,setCalendarNow]=useState(()=>Date.now());
  useEffect(()=>{
@@ -361,7 +361,9 @@ function TrakyApp(){
   const sub=AppState.addEventListener('change',sync);
   return ()=>{clearInterval(timer);sub.remove();};
  },[calendarOpen]);
- const homeCalendar=!compactHome&&tab==='Home'&&!query.trim();
+ const {width}=useWindowDimensions();
+ const {tablet,twoPane,posterColumns}=tabletLayout(Platform.OS,width);
+ const homeCalendar=(!compactHome||twoPane)&&tab==='Home'&&!query.trim();
  const wantsAll=sheet?.mode==='calendar'&&calendarView==='All shows';
  const [alertCalendar,setAlertCalendar]=useState(false);
  const myReleases=useReleaseCalendar('my',Boolean(traktSession&&(alertCalendar||homeCalendar||calendarOpen&&!wantsAll)),traktSession,calendarRetry);
@@ -414,7 +416,7 @@ function TrakyApp(){
  };
 
  const state=useMemo(()=>constructSyncState(local,remote),[local,remote]);
- const scopedShowPreferences=Platform.OS==='ios'?local.showPreferences:[];
+ const scopedShowPreferences=mobileTabScreens(Platform.OS)?local.showPreferences:[];
  const canShow=(item,area='tracking')=>showVisible(scopedShowPreferences??[],item,area);
  const alertRows=useMemo(()=>ready&&myReleases.session===traktSession&&!myReleases.loading&&!myReleases.error?
   myReleases.rows.filter(({item})=>showVisible(scopedShowPreferences??[],item,'tracking')):null,
@@ -429,7 +431,7 @@ function TrakyApp(){
   if(sessionGuard.current!==session)return;
   sessionGuard.current=null;hiddenRequest.current=null;directRequest.current=null;clearArchive();setTraktSession(null);setRemote(null);setLastSync(0);fetched.current=0;
   setTraktMessage(expired?'Trakt session expired. Connect again.':'');
-  if(Platform.OS==='ios')void clearEpisodeAlerts().catch(()=>setNotice('Could not clear scheduled episode alerts.'));
+  if(mobileTabScreens(Platform.OS))void clearEpisodeAlerts().catch(()=>setNotice('Could not clear scheduled episode alerts.'));
   try{await session.disconnect({revoke:!expired});}catch{setTraktMessage('Could not remove the saved Trakt session from this device.');}
  };
  const expire=session=>{void disconnectTrakt(session,true);};
@@ -473,7 +475,7 @@ function TrakyApp(){
    (signingNative?restoreDeviceTrakt(trId):openSession(web,trId)).then(session=>{
     if(!active)return;
     if(session)acceptTrakt(session);
-    else if(Platform.OS==='ios')void clearEpisodeAlerts().catch(()=>setNotice('Could not clear scheduled episode alerts.'));
+    else if(mobileTabScreens(Platform.OS))void clearEpisodeAlerts().catch(()=>setNotice('Could not clear scheduled episode alerts.'));
    }).catch(e=>{if(active)setTraktMessage(authMessage(e));}).finally(()=>{if(active&&signingNative){authLock.current=false;setAuthBusy(false);}});
    return()=>{active=false;};
  },[canConnect,inFrame,signingNative]);
@@ -495,8 +497,7 @@ function TrakyApp(){
    web.addEventListener('focus',resume);web.addEventListener('pageshow',resume);web.document.addEventListener('visibilitychange',resume);
    return()=>{web.removeEventListener('focus',resume);web.removeEventListener('pageshow',resume);web.document.removeEventListener('visibilitychange',resume);clearInterval(timer);};
  },[traktSession,web]);
- const {width}=useWindowDimensions();
- const {tablet,twoPane,posterColumns}=tabletLayout(Platform.OS,width);
+
  const frameSize=tablet?s.tabletFrame:width>760?{maxWidth:700}:null;
  const change=action=>setState(prev=>reduce(prev,action));
  useEffect(()=>{let mounted=true;Storage.getItem(STORAGE).then(x=>{if(mounted&&x)setState(sanitizeState(JSON.parse(x)));}).catch(()=>{if(mounted)setStorageWarning(true);}).finally(()=>{if(mounted)setReady(true);});return()=>{mounted=false;}},[]);
@@ -782,7 +783,7 @@ function TrakyApp(){
     </View>
    </EpisodeCard>;
  }
- const episodeAirDate=Platform.OS==='ios'?episodeAirLabel(episode):'';
+ const episodeAirDate=mobileTabScreens(Platform.OS)?episodeAirLabel(episode):'';
  const episodeNotReleased=!!episode?.calendarUpcoming&&(Number.isFinite(episode.releaseAt)?episode.releaseAt>Date.now():episode.airdate>today());
  const targetEpisode=episode;
  const detailEp=detail?episodesFor(detail):[];
@@ -853,7 +854,7 @@ function TrakyApp(){
  };
  const showCalendar=()=>{
   setCalendarView('My shows');
-  if(Platform.OS==='ios')go('Watchlist');
+  if(mobileTabScreens(Platform.OS))go('Watchlist');
   else setSheet({mode:'calendar'});
  };
  const renderSheet=()=>{
@@ -888,10 +889,10 @@ function TrakyApp(){
    </View>
    <View style={[s.note,s.space]}><View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>SHOW PROFILE PHOTO AND BIO</Txt><Meta>Show these details from your connected Trakt account in your Profile tab. This doesn’t change your Trakt privacy settings.</Meta></View>
     <Switch accessibilityLabel="Show profile photo and bio" value={showProfile} onValueChange={changeProfileDisplay} disabled={!profileReady} trackColor={{false:p.switchOff,true:accent}} thumbColor={mode!=='light'?p.onAccent:undefined} ios_backgroundColor={p.switchOff}/>
-   </View>{Platform.OS==='ios'&&<Btn text="Hidden and dropped shows" onPress={()=>setSheet({mode:'showPreferences'})}/>} {renderTraktSettings()}
-   {Platform.OS==='ios'&&<><Head>NOTIFICATIONS</Head><View style={[s.note,s.space]}>
+   </View>{mobileTabScreens(Platform.OS)&&<Btn text="Hidden and dropped shows" onPress={()=>setSheet({mode:'showPreferences'})}/>} {renderTraktSettings()}
+   {mobileTabScreens(Platform.OS)&&<><Head>NOTIFICATIONS</Head><View style={[s.note,s.space]}>
     <View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>NEW EPISODE ALERTS</Txt><Meta>{traktSession?'Get an alert at the scheduled airtime for shows in your Trakt calendar. Open Traky regularly to keep the schedule current.':'Connect Trakt to get alerts for shows in your personal calendar.'}</Meta>
-    {episodeAlerts.blocked&&<Btn text="Open iPhone Settings" onPress={episodeAlerts.openSettings}/>}</View>
+    {episodeAlerts.blocked&&<Btn text="Open device settings" onPress={episodeAlerts.openSettings}/>}</View>
     <Switch accessibilityLabel="New episode alerts" value={episodeAlerts.enabled} onValueChange={episodeAlerts.change} disabled={!episodeAlerts.ready||(!traktSession&&!episodeAlerts.enabled)} trackColor={{false:p.switchOff,true:accent}} ios_backgroundColor={p.switchOff}/>
    </View></>}<Head>ABOUT TRAKY</Head><Meta>Trakt is optional. While connected, new changes to matched titles sync automatically. Older local activity and private reviews stay on this device. Traky uses Trakt but is not endorsed or certified by Trakt.</Meta><Btn text="TV data by TVmaze (CC BY-SA)" onPress={()=>Linking.openURL('https://www.tvmaze.com/api#licensing')}/><Btn text="Trakt APIs and developer setup" onPress={()=>Linking.openURL('https://developer.trakt.tv/docs/authentication-oauth')}/></>;
   return null;
@@ -918,7 +919,7 @@ function TrakyApp(){
    {isSeries(state.checkIn?.item)&&canShow(state.checkIn.item)&&<EpisodeCard><Meta>NOW WATCHING ON THIS DEVICE</Meta><HeadText title={state.checkIn.item.title}/><Meta>{state.checkIn.episode?.name||'Episode'} · Local check-in</Meta><View style={[s.row,{gap:8}]}><Btn text="Log as watched" onPress={()=>log(state.checkIn.item,state.checkIn.episode)}/><Btn text="End check-in" onPress={()=>change({type:'clearCheckIn'})}/></View></EpisodeCard>}
 </>;
    const queue=<>
-   {(nextRows.length>5||moreCloud)&&<View style={{alignItems:"flex-end"}}><Btn text="See all" label="See all Up Next episodes" onPress={()=>{if(Platform.OS==='ios')setSheet({mode:'queue'});else{setWatchState('Up next');go('Watchlist');}}}/></View>}
+   {(nextRows.length>5||moreCloud)&&<View style={{alignItems:"flex-end"}}><Btn text="See all" label="See all Up Next episodes" onPress={()=>{if(mobileTabScreens(Platform.OS))setSheet({mode:'queue'});else{setWatchState('Up next');go('Watchlist');}}}/></View>}
    {nextRows.length?nextRows.slice(0,5).map(({item})=><WatchRow key={item.key} m={item} strict/>):queueStatus()}
    {fromAccount&&nextRows.length>0&&queueFailure&&<Btn text="Retry missing shows" onPress={()=>setQueueTry(n=>n+1)}/>}
 </>;
@@ -933,7 +934,7 @@ function TrakyApp(){
 </>;
    const recent=<>
    <Head>Recent activity</Head>{recentShows.length?recentShows.map(e=><MediaRow episodeCard={!!e.episode} item={e.item} key={e.id} onPress={()=>open(e.item)} caption={`${e.day}${e.episode?' · '+code(e.episode):''}`}/>):<Meta>Your watch activity will appear here. It stays on this device.</Meta>}</>;
-   return <>{!iosButtons&&<Head>HOME</Head>}{checkIn}{compactHome?queue:twoPane?
+   return <>{!iosButtons&&<Head>HOME</Head>}{checkIn}{compactHome&&!twoPane?queue:twoPane?
      <View style={s.tabletColumns}>
       <View style={[s.tabletSection,s.tabletMain]}><Head>Continue watching</Head>{queue}</View>
       <View style={s.tabletAside}><View style={s.tabletSection}>{upcoming}</View><View style={s.tabletSection}>{recent}</View></View>
@@ -965,7 +966,7 @@ function TrakyApp(){
  const openReview=(m,e)=>{const r=state.reviews[epKey(m,e)];setReview(r?.text||'');setSpoiler(r?.spoiler||false);setReveal(false);setSheet({mode:'review',item:m,ep:e});};
  const overlay=sheet||detail;
  const useDetailMenu=Platform.OS==='ios'&&!!detail&&!sheet;
- const detailPreference=useDetailMenu&&!episode?showPreference(scopedShowPreferences,detail):null;
+ const detailPreference=detail&&!episode&&!sheet?showPreference(scopedShowPreferences,detail):null;
  const groups=useDetailMenu?detailMenuGroups({episode:!!episode,notReleased:episodeNotReleased,
   saved:!episode&&isSaved(detail),rating:displayedRating(detail,episode),preference:detailPreference,
   hasSeason:detail.kind==='show'&&currentSeason!=null,castVisible,hasSource:!!detail.url}):[];
@@ -1050,7 +1051,7 @@ function TrakyApp(){
         {!!(episode?.summary||(!episode&&detail.summary))&&<Meta numberOfLines={5}>{episode?.summary||detail.summary}</Meta>}
        </View>
       </EpisodeHeading>
-      {!useDetailMenu&&!episode&&<View style={s.actions}><Btn text={isSaved(detail)?'✓  Saved':'+  Watchlist'} primary onPress={()=>save(detail)}/><Btn text="+  Add to list" onPress={()=>setSheet({mode:'pickList',item:detail})}/></View>}
+      {!useDetailMenu&&!episode&&<View style={s.actions}><Btn text={isSaved(detail)?'✓  Saved':'+  Watchlist'} primary onPress={()=>save(detail)}/>{Platform.OS==='android'?<><Btn text={detailPreference==='hidden'?'Unhide show':'Hide show'} onPress={()=>preferenceAction('hidden')}/><Btn text={detailPreference==='dropped'?'Resume show':'Drop show'} onPress={()=>preferenceAction('dropped')}/></>:<Btn text="+  Add to list" onPress={()=>setSheet({mode:'pickList',item:detail})}/>}</View>}
       {episodeNotReleased&&<Meta>This episode hasn’t aired yet.</Meta>}
       {!useDetailMenu&&episode&&!episodeNotReleased&&<View style={s.actions}><Btn text="✓  Log watch" primary onPress={()=>{setWatchedDay(today());setSheet({mode:'log',item:detail,ep:episode});}}/><Btn text="▶  Check in" onPress={()=>{change({type:'checkIn',item:detail,episode,at:new Date().toISOString()});setDetail(null);setEpisode(null);go('Home');}}/></View>}
       {!useDetailMenu&&<View style={s.actions}><Btn text={displayedRating(detail,episode)?`★ ${displayedRating(detail,episode)}/10`:'☆  Rate'} onPress={()=>setSheet({mode:'rating',item:detail,ep:episode})}/><Btn text="✎  Private review" onPress={()=>openReview(detail,episode)}/><Btn text="↗  Share" onPress={()=>share(detail,episode?.name||'').then(ok=>setNotice(ok?'Share prepared':'Sharing unavailable'))}/></View>}

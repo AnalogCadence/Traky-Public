@@ -9,7 +9,7 @@
     ],
     "version": "1.0.9",
     "orientation": "default",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "platforms": [
       "ios",
       "android",
@@ -25,7 +25,25 @@
     },
     "android": {
       "package": "app.cueboard.preview",
-      "versionCode": 3
+      "versionCode": 34,
+      "icon": "./assets/traky-ios-icon.png",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "traky-tv.vercel.app",
+              "path": "/trakt/android-callback"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     }
   }
 }

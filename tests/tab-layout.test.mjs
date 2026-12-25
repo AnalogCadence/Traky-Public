@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dockAfterScroll,initialDockScroll,exploreGenres,explorePosterColumns,glassDockInsets,minimalIosChrome,nativeIosTabs,selectExploreGenre,tabLabel} from '../src/tab-layout.mjs';
 
-test('Calendar is an iOS display label; the Watchlist route key stays stable', () => {
+test('Calendar is a mobile display label; the Watchlist route key stays stable', () => {
   assert.equal(tabLabel('ios','Watchlist'), 'Calendar');
-  for (const platform of ['android', 'web']) assert.equal(tabLabel(platform,'Watchlist'), 'Watchlist');
+  assert.equal(tabLabel('android','Watchlist'),'Calendar');
+  assert.equal(tabLabel('web','Watchlist'),'Watchlist');
   assert.equal(tabLabel('ios','Profile'), 'Profile');
 });
 
@@ -22,21 +23,22 @@ test('reserves iPhone safe area and measured tab height only at the end of scrol
 test('iOS Explore wraps rows of three while Android keeps responsive columns', () => {
   assert.equal(explorePosterColumns('ios',0),3);
   assert.equal(explorePosterColumns('android',5),5);
-  assert.equal(explorePosterColumns('android',0),0);
+  assert.equal(explorePosterColumns('android',0),3);
   assert.equal(explorePosterColumns('web',0),0);
 });
 test('iOS hides the Any genre chip but lets the active genre be cleared', () => {
   assert.deepEqual(exploreGenres('ios'),['Drama','Sci-fi','Thriller','Comedy','Romance']);
-  assert.equal(exploreGenres('android')[0],'Any genre');
+  assert.deepEqual(exploreGenres('android'),exploreGenres('ios'));
   assert.equal(selectExploreGenre('ios','Any genre','Drama'),'Drama');
   assert.equal(selectExploreGenre('ios','Drama','Drama'),'Any genre');
   assert.equal(selectExploreGenre('ios','Drama','Comedy'),'Comedy');
-  assert.equal(selectExploreGenre('android','Drama','Drama'),'Drama');
+  assert.equal(selectExploreGenre('android','Drama','Drama'),'Any genre');
 });
 
-test('the compact Home and header apply only on iOS', () => {
+test('the compact Home and header apply on mobile', () => {
  assert.equal(minimalIosChrome('ios'),true);
- for(const platform of ['android','web']) assert.equal(minimalIosChrome(platform),false);
+ assert.equal(minimalIosChrome('android'),true);
+ assert.equal(minimalIosChrome('web'),false);
 });
 
 test('dock hides after a meaningful downward scroll and returns on reversal',()=>{

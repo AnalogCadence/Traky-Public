@@ -1,0 +1,55 @@
+name: Traky Android native compile check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app.json
+      - App.js
+      - src/**
+      - assets/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/android-ci.yml
+permissions:
+  contents: read
+concurrency:
+  group: traky-android-compile
+  cancel-in-progress: false
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npx --no-install expo prebuild --platform android --no-install
+      - name: Compile candidate APK without production signing
+        run: |
+          set -euo pipefail
+          (cd android && ./gradlew :app:assembleRelease --no-daemon --stacktrace)
+          apk="$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -s "$apk"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='app.cueboard.preview' versionCode='34' versionName='1.0.9'"
+          mkdir -p candidate
+          cp "$apk" candidate/Traky-1.0.9-candidate-NOT-FOR-INSTALL.apk
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: traky-android-candidate-NOT-FOR-INSTALL
+          path: candidate/*
+          if-no-files-found: error
+          retention-days: 14
