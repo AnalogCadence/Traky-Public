@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "Traky",
+    "slug": "cueboard",
+    "scheme": "app.cueboard.preview",
+    "plugins": [
+      "expo-secure-store",
+      "./plugins/with-local-notifications-only.js"
+    ],
+    "version": "1.0.7",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "icon": "./assets/icon.png",
+    "ios": {
+      "userInterfaceStyle": "automatic",
+      "supportsTablet": true,
+      "buildNumber": "32",
+      "bundleIdentifier": "app.cueboard.preview",
+      "icon": "./assets/traky-ios-icon.png"
+    },
+    "android": {
+      "package": "app.cueboard.preview",
+      "versionCode": 3
+    }
+  }
+}

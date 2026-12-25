@@ -1,0 +1,82 @@
+name: Traky iPhone release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: traky-iphone-release
+  cancel-in-progress: false
+
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 50
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check Xcode and iPhone SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          ruby -e 'abort "Xcode 26.4+ required" if Gem::Version.new(ARGV.first) < Gem::Version.new("26.4")' "$(xcodebuild -version | head -1 | cut -d' ' -f2)"
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - id: version
+        run: echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
+      - run: npx --no-install expo prebuild --platform ios --no-install
+      - run: pod install --project-directory=ios
+      - name: Build unsigned device app and package IPA
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace ios/Traky.xcworkspace -scheme Traky -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/traky-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          app="$RUNNER_TEMP/traky-ios/Build/Products/Release-iphoneos/Traky.app"
+          test -f "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
+          xcrun lipo "$app/$executable" -verify_arch arm64
+          mkdir -p "$RUNNER_TEMP/traky-package/Payload" release
+          ditto "$app" "$RUNNER_TEMP/traky-package/Payload/Traky.app"
+          (cd "$RUNNER_TEMP/traky-package" && zip -qry "$GITHUB_WORKSPACE/release/Traky-$VERSION-unsigned.ipa" Payload)
+          unzip -tq "release/Traky-$VERSION-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: traky-ios
+          path: release/*.ipa
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: ios
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: traky-ios
+          path: release
+      - name: Publish verified IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.ios.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test -s "release/Traky-$VERSION-unsigned.ipa"
+          ( cd release && sha256sum *.ipa > SHA256SUMS.txt )
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Traky v$VERSION" --latest --notes "Unsigned iPhone IPA. Sign using your existing sideloading tool. iOS uses Trakt development authentication; this is not an App Store release." "release/Traky-$VERSION-unsigned.ipa" release/SHA256SUMS.txt
