@@ -97,4 +97,4 @@ jobs:
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS.txt)
-          gh release create "v$VERSION-android" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Traky v$VERSION" --latest --notes "Signed Android APK with production Trakt login. iPhone releases remain unpublished." "release/Traky-$VERSION-Android.apk" release/SHA256SUMS.txt
+          gh release create "v$VERSION-android" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Traky v$VERSION" --latest --notes "Signed Android APK with production Trakt login." "release/Traky-$VERSION-Android.apk" release/SHA256SUMS.txt

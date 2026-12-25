@@ -1,9 +1,6 @@
-name: Hide existing iPhone releases
+name: Manage personal draft releases
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/workflows/hide-ios-releases.yml]
 permissions:
   contents: write
 jobs:
@@ -13,7 +10,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Convert only confirmed iPhone releases to drafts
+      - name: Keep confirmed personal releases as drafts
         shell: bash
         run: |
           set -euo pipefail
