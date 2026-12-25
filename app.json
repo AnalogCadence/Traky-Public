@@ -5,9 +5,22 @@
     "scheme": "app.cueboard.preview",
     "plugins": [
       "expo-secure-store",
-      "./plugins/with-local-notifications-only.js"
+      "./plugins/with-local-notifications-only.js",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#191919",
+          "image": "./assets/launch-blank.png",
+          "imageWidth": 1,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#191919",
+            "image": "./assets/launch-blank.png"
+          }
+        }
+      ]
     ],
-    "version": "1.0.9",
+    "version": "1.0.10",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "platforms": [
@@ -19,13 +32,13 @@
     "ios": {
       "userInterfaceStyle": "automatic",
       "supportsTablet": true,
-      "buildNumber": "34",
+      "buildNumber": "35",
       "bundleIdentifier": "app.cueboard.preview",
       "icon": "./assets/traky-ios-icon.png"
     },
     "android": {
       "package": "app.cueboard.preview",
-      "versionCode": 34,
+      "versionCode": 35,
       "icon": "./assets/traky-ios-icon.png",
       "intentFilters": [
         {

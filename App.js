@@ -1,10 +1,11 @@
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from 'react';
-import {ActivityIndicator,Alert,AppState,Appearance,Image,Keyboard,Linking,Modal,Platform,Pressable,RefreshControl,SafeAreaView,ScrollView,Share,StatusBar,StyleSheet,Switch,Text,TextInput as RNTextInput,View,useWindowDimensions} from 'react-native';
+import {Alert,AppState,Appearance,Image,Keyboard,Linking,Modal,Platform,Pressable,RefreshControl,SafeAreaView,ScrollView,Share,StatusBar,StyleSheet,Switch,Text,TextInput as RNTextInput,View,useWindowDimensions} from 'react-native';
 import {SafeAreaProvider,SafeAreaView as PlatformInsets,initialWindowMetrics} from 'react-native-safe-area-context';
 import Storage from '@react-native-async-storage/async-storage';
 import {LinearGradient} from 'expo-linear-gradient';
 import TabShell from './src/TabShell';
 import {exactWatchEventId} from './src/watch-undo.mjs';
+import {startupContentReady,queuePresentation} from './src/startup.mjs';
 import {clearEpisodeAlerts,useEpisodeAlerts} from './src/TrakyEpisodeAlerts';
 import DetailMenu from './src/DetailMenu';
 import {menuLabel} from './src/menu-style.mjs';
@@ -379,7 +380,8 @@ function TrakyApp(){
  const web=Platform.OS==='web'?globalThis.window:null;
  const signingNative=supportsDeviceTrakt&&!!trId;
  const canConnect=signingNative||enabled(web,trId);
- const [authBusy,setAuthBusy]=useState(false);
+ const [authBusy,setAuthBusy]=useState(false),[sessionRestored,setSessionRestored]=useState(false);
+ const startupReady=startupContentReady(ready,sessionRestored);
  const inFrame=!!web&&web.self!==web.top;
  const canOpenBrowser=!!web&&(inFrame||web.location.origin!==new URL(redirectUri).origin);
  const [lastSync,setLastSync]=useState(0),[queueRefresh,setQueueRefresh]=useState(0);
@@ -469,14 +471,15 @@ function TrakyApp(){
  };
  const authMessage=e=>e.status?`Could not sign in to Trakt (HTTP ${e.status}).`:!web?'Could not connect to Trakt. Try signing in again.':e.message==='Failed to fetch'?'Trakt did not respond. Try again.':e.message;
  useEffect(()=>{
-   if(!canConnect||inFrame)return;
+   if(!canConnect||inFrame){setSessionRestored(true);return;}
    let active=true;
+   setSessionRestored(false);
    if(signingNative){authLock.current=true;setAuthBusy(true);}
    (signingNative?restoreDeviceTrakt(trId):openSession(web,trId)).then(session=>{
     if(!active)return;
     if(session)acceptTrakt(session);
     else if(mobileTabScreens(Platform.OS))void clearEpisodeAlerts().catch(()=>setNotice('Could not clear scheduled episode alerts.'));
-   }).catch(e=>{if(active)setTraktMessage(authMessage(e));}).finally(()=>{if(active&&signingNative){authLock.current=false;setAuthBusy(false);}});
+   }).catch(e=>{if(active)setTraktMessage(authMessage(e));}).finally(()=>{if(active){if(signingNative){authLock.current=false;setAuthBusy(false);}setSessionRestored(true);}});
    return()=>{active=false;};
  },[canConnect,inFrame,signingNative]);
  const connectTrakt=async()=>{
@@ -499,7 +502,7 @@ function TrakyApp(){
  },[traktSession,web]);
 
  const frameSize=tablet?s.tabletFrame:width>760?{maxWidth:700}:null;
- const change=action=>setState(prev=>reduce(prev,action));
+ const change=action=>{if(startupReady)setState(prev=>reduce(prev,action));};
  useEffect(()=>{let mounted=true;Storage.getItem(STORAGE).then(x=>{if(mounted&&x)setState(sanitizeState(JSON.parse(x)));}).catch(()=>{if(mounted)setStorageWarning(true);}).finally(()=>{if(mounted)setReady(true);});return()=>{mounted=false;}},[]);
  useEffect(()=>{if(ready&&!storageWarning)Storage.setItem(STORAGE,JSON.stringify(local)).catch(()=>setStorageWarning(true));},[local,ready,storageWarning]);
  useEffect(()=>{const c=new AbortController();enrich(c.signal).then(x=>{if(!c.signal.aborted)setExtras(x);});if(trId)trending('show',c.signal).then(x=>{if(!c.signal.aborted)setLive(x);}).catch(()=>{});return()=>c.abort();},[]);
@@ -758,7 +761,14 @@ function TrakyApp(){
  const waitingFallback=fromAccount&&currentDirect?.status==='fallback';
  const queueLoading=fromAccount?!currentDirect||currentDirect.status==='loading'||(waitingFallback&&(cloudLoading||!remote&&syncBusy||!!remote&&!currentFallback&&!cloudFailed)):(authBusy||upNextLoading);
  const queueFailure=fromAccount?currentDirect?.status==='error'||(waitingFallback&&(cloudFailed||!remote&&!syncBusy&&!!traktMessage)):upNextFailed;
- const queueStatus=()=>queueLoading?<View style={{paddingVertical:20,alignItems:'center'}}><ActivityIndicator size="small" color={accent} accessibilityLabel="Loading episodes"/></View>:queueFailure?<Btn text="Retry Up Next" onPress={()=>{if(traktSession&&!remote)refreshTrakt(traktSession);setQueueTry(n=>n+1);}}/>:<Meta>{fromAccount?(cloudQueue.length?'Trakt did not report another episode for the shows checked.':'Trakt did not return any started series. Check your Trakt watch history.'):followedShows.length?'You’re caught up on released episodes.':'Save or start watching a series to see what’s next.'}</Meta>;
+ const queueStatus=()=>{
+  const presentation=queuePresentation({rowCount:0,loading:queueLoading,failed:queueFailure,connected:fromAccount,followedCount:followedShows.length});
+  if(presentation==='silent')return null;
+  if(presentation==='retry')return <Btn text="Retry Up Next" onPress={()=>{if(traktSession&&!remote)refreshTrakt(traktSession);setQueueTry(n=>n+1);}}/>;
+  if(presentation==='account-empty')return <Meta>{cloudQueue.length?'Trakt did not report another episode for the shows checked.':'Trakt did not return any started series. Check your Trakt watch history.'}</Meta>;
+  if(presentation==='caught-up')return <Meta>You’re caught up on released episodes.</Meta>;
+  return <Empty title="Your next episode starts here" copy={canConnect?'Connect Trakt to bring your watch history and next episodes into Traky.':'Save or start watching a series to see what’s next.'} action={canConnect?'Connect Trakt':'Explore'} onPress={()=>canConnect?setSheet({mode:'settings'}):go('Explore')}/>;
+ };
  const moreCloud=fromAccount&&Boolean(currentDirect?.rows?.length?currentDirect.hasMore:waitingFallback&&currentFallback?.hasMore);
  const moreQueue=()=>moreCloud?<Btn text="Check more Trakt shows" disabled={queueLoading} onPress={()=>setCloudLimit(x=>x+20)}/>:null;
  const shown=watchState==='Saved'?watch:nextRows.map(x=>x.item).filter(isSeries);
@@ -843,7 +853,7 @@ function TrakyApp(){
    return <>{showScope&&<Head>Calendar</Head>}
     {showScope&&<Choices values={['My shows','All shows']} active={calendarView} set={setCalendarView}/>}
     {showScope&&<Meta>{all?`All TV releases in the next ${globalDays} days.`:traktSession?`Trakt release dates for your watched and saved shows over the next ${personalDays} days.`:'Release dates already available for your saved shows. Connect Trakt for your full calendar.'}</Meta>}
-    {loading&&!total?<View style={{paddingVertical:20,alignItems:'center'}}><ActivityIndicator size="small" color={accent} accessibilityLabel="Loading upcoming episodes"/></View>:
+    {loading&&!total?null:
      result.error&&!localCalendar?<><Txt accessibilityRole="alert">{result.error}</Txt><Btn text="Refresh calendar" onPress={()=>setCalendarRetry(n=>n+1)}/></>:
       groups.length?<>{groups.map(group=><View key={group.key} style={s.calendarSection}>
        <Txt accessibilityRole="header" style={s.calendarSectionTitle}>{group.label}</Txt>
@@ -925,15 +935,15 @@ function TrakyApp(){
 </>;
    const upcoming=<>
    <View style={s.space}><Head>Upcoming episodes</Head><Btn text="Calendar" label="Open the full release calendar" onPress={showCalendar}/></View>
-   {traktSession?(myReleases.loading?<Meta>Loading upcoming episodes…</Meta>:
+   {traktSession?(myReleases.loading&&!myReleases.rows.length?null:
     myReleases.error?<><Meta accessibilityRole="alert">{myReleases.error}</Meta><Btn text="Retry calendar" onPress={()=>setCalendarRetry(n=>n+1)}/></>:
     myReleases.rows.length?myReleases.rows.slice(0,4).map(({key,at,item,episode})=><MediaRow episodeCard key={key} item={item} caption={`${Number.isFinite(at)?displayRelease(at):episode.airdate+' · TIME TBA'} · ${code(episode)} · ${episode.name}`} onPress={()=>{open(item);setEpisode(episode);}}/>):
     <Meta>No scheduled releases for your Trakt shows in the next {personalDays} days.</Meta>):
     next.length?next.slice(0,4).map(({m,upcoming})=><MediaRow episodeCard key={m.key} item={m} caption={`${upcoming.airdate} · ${code(upcoming)} · ${upcoming.name}`} onPress={()=>{open(m);setEpisode(upcoming);}}/>):
-    <Meta>{upNextLoading?'Loading upcoming episodes…':'No scheduled releases found for your saved shows.'}</Meta>}
+    upNextLoading?null:<Meta>No scheduled releases found for your saved shows.</Meta>}
 </>;
    const recent=<>
-   <Head>Recent activity</Head>{recentShows.length?recentShows.map(e=><MediaRow episodeCard={!!e.episode} item={e.item} key={e.id} onPress={()=>open(e.item)} caption={`${e.day}${e.episode?' · '+code(e.episode):''}`}/>):<Meta>Your watch activity will appear here. It stays on this device.</Meta>}</>;
+   <Head>Recent activity</Head>{recentShows.length?recentShows.map(e=><MediaRow episodeCard={!!e.episode} item={e.item} key={e.id} onPress={()=>open(e.item)} caption={`${e.day}${e.episode?' · '+code(e.episode):''}`}/>):fromAccount&&!remote&&syncBusy?null:<Meta>Your watch activity will appear here. It stays on this device.</Meta>}</>;
    return <>{!iosButtons&&<Head>HOME</Head>}{checkIn}{compactHome&&!twoPane?queue:twoPane?
      <View style={s.tabletColumns}>
       <View style={[s.tabletSection,s.tabletMain]}><Head>Continue watching</Head>{queue}</View>
@@ -964,7 +974,7 @@ function TrakyApp(){
    {renderWatchHistory()}</>;
  }
  const openReview=(m,e)=>{const r=state.reviews[epKey(m,e)];setReview(r?.text||'');setSpoiler(r?.spoiler||false);setReveal(false);setSheet({mode:'review',item:m,ep:e});};
- const overlay=sheet||detail;
+ const overlay=startupReady?(sheet||detail):null;
  const useDetailMenu=Platform.OS==='ios'&&!!detail&&!sheet;
  const detailPreference=detail&&!episode&&!sheet?showPreference(scopedShowPreferences,detail):null;
  const groups=useDetailMenu?detailMenuGroups({episode:!!episode,notReleased:episodeNotReleased,
@@ -1021,12 +1031,12 @@ function TrakyApp(){
      <View style={s.surface}>
       <TabShell tabs={tabs} selected={searchPageActive?null:tab} onSelect={go} paper={paper} accent={accent} mode={mode} contentKey={searchPageActive?'search':tab}
        searchFocused={searchFocused} searchActive={searchFocused||searchPageActive} onSearch={openSearch}
-       renderContent={(bottom=0,onScroll)=>ready?<ScrollView key={searchPageActive?'search':tab} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+       renderContent={(bottom=0,onScroll)=><ScrollView key={searchPageActive?'search':tab} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
          onScroll={onScroll} scrollEventThrottle={onScroll?16:undefined}
-         alwaysBounceVertical={Platform.OS==='ios'} refreshControl={sheet?.mode==='calendar'?undefined:refreshControl}
+         alwaysBounceVertical={Platform.OS==='ios'} refreshControl={!startupReady||sheet?.mode==='calendar'?undefined:refreshControl}
          style={s.root} contentContainerStyle={[s.contents,tablet&&s.tabletContents,profileHeader&&s.profileContents,bottom>0&&{paddingBottom:bottom}]}>
-          {storageWarning&&<Meta>Local storage is unavailable. New changes might not persist.</Meta>}{body()}
-        </ScrollView>:<ActivityIndicator color={accent} style={{margin:32}}/>}
+          {startupReady&&storageWarning&&<Meta>Local storage is unavailable. New changes might not persist.</Meta>}{startupReady?body():null}
+        </ScrollView>}
        dock={
        <View style={s.dock}><View style={[s.dockItems,tablet&&s.tabletDock]}>{tabs.map(([name,icon])=><Pressable accessibilityRole="tab" accessibilityLabel={tabLabel(Platform.OS,name)} accessibilityState={{selected:!searchPageActive&&tab===name}} onPress={()=>go(name)} key={name} style={s.tab}>
         {icon==='play'&&Platform.OS!=='ios'?<View style={[s.triangle,{borderLeftColor:!searchPageActive&&tab===name?p.tabActive:p.tabInactive,marginVertical:4}]}/>:<Txt style={[s.tabIcon,!searchPageActive&&tab===name&&s.active]}>{icon==='play'?'▣':icon}</Txt>}<Meta style={!searchPageActive&&tab===name?s.active:null}>{menuLabel(tabLabel(Platform.OS,name))}</Meta>
