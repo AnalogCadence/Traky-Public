@@ -43,7 +43,8 @@ test('calendar groups by local day, sorts releases, and preserves later episodes
  const now=new Date(2026,11,23,15,0); // Wednesday
  const row=(key,date,at)=>({key,item:{title:key},episode:{airdate:date},at});
  const rows=[
-  row('later','2026-12-28',+new Date(2026,11,28,9)),
+  row('month','2026-12-28',+new Date(2026,11,28,9)),
+  row('later','2027-01-04',+new Date(2027,0,4,9)),
   row('tomorrow','2026-12-24'),
   row('today-later','2026-12-23',+new Date(2026,11,23,20,30)),
   row('today-first','2026-12-23',+new Date(2026,11,23,18,0)),
@@ -53,23 +54,30 @@ test('calendar groups by local day, sorts releases, and preserves later episodes
   row('invalid','2026-02-30'),
  ];
  const {groups,total}=groupCalendarEpisodes(rows,now);
- assert.equal(total,6);
+ assert.equal(total,7);
  assert.deepEqual(groups.map(g=>[g.label,g.rows.map(r=>r.key)]),[
-  ['TODAY',['today-first','today-later','today-unknown']],
-  ['TOMORROW',['tomorrow']],['THIS WEEK',['sunday']],['LATER',['later']],
+  ['THIS WEEK',['today-first','today-later','today-unknown','tomorrow','sunday']],
+  ['THIS MONTH',['month']],['LATER',['later']],
  ]);
- assert.equal(groups[0].rows[0].airtime,new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(rows[3].at));
+ assert.equal(groups[0].rows[0].airtime,new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(rows[4].at));
  assert.equal(groups[0].rows[2].airtime,'TIME TBA');
  assert.equal(groups[0].rows[2].releaseAt,undefined);
  const page=groupCalendarEpisodes(rows,now,4);
- assert.equal(page.total,6);
- assert.deepEqual(page.groups.map(g=>g.label),['TODAY','TOMORROW']);
+ assert.equal(page.total,7);
+ assert.deepEqual(page.groups.map(g=>g.label),['THIS WEEK']);
 });
 
-test('tomorrow has priority across the calendar week boundary and grouping follows the device timezone',()=>{
+test('the week boundary moves tomorrow into this month and grouping follows the device timezone',()=>{
  const now=new Date(2026,11,27,23,50); // Sunday
  const row=(key,at)=>({key,item:{title:key},episode:{airdate:'2026-12-27'},at});
  const {groups}=groupCalendarEpisodes([row('late',+new Date(2026,11,29,0,5)),row('next',+new Date(2026,11,28,0,5))],now);
- assert.deepEqual(groups.map(g=>g.label),['TOMORROW','LATER']);
+ assert.deepEqual(groups.map(g=>g.label),['THIS MONTH']);
  assert.deepEqual(groups[0].rows[0].countdown,{days:1});
+});
+
+test('week has priority over month at year-end; later is the next calendar month beyond this week',()=>{
+ const now=new Date(2026,11,30,9);
+ const row=(key,date)=>({key,item:{title:key},episode:{airdate:date}});
+ const {groups}=groupCalendarEpisodes([row('later','2027-01-04'),row('week','2027-01-01'),row('today','2026-12-30')],now);
+ assert.deepEqual(groups.map(g=>[g.label,g.rows.map(r=>r.key)]),[['THIS WEEK',['today','week']],['LATER',['later']]]);
 });

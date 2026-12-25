@@ -80,8 +80,7 @@ export function airCountdown(at,airdate,now=new Date()){
 // Calendar groups use the device's local date; a calendar week is Monday–Sunday.
 // Known airtimes are shown separately from the date, and unknown times stay unknown.
 export function groupCalendarEpisodes(rows,now=new Date(),limit=Infinity){
- const buckets=[{key:'today',label:'TODAY',rows:[]},{key:'tomorrow',label:'TOMORROW',rows:[]},
-  {key:'week',label:'THIS WEEK',rows:[]},{key:'later',label:'LATER',rows:[]}];
+ const buckets=[{key:'week',label:'THIS WEEK',rows:[]},{key:'month',label:'THIS MONTH',rows:[]},{key:'later',label:'LATER',rows:[]}];
  const endOfWeek=6-((now.getDay()+6)%7);
  const dateFormat=new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric'});
  const timeFormat=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
@@ -92,7 +91,8 @@ export function groupCalendarEpisodes(rows,now=new Date(),limit=Infinity){
   const day=hasTime?new Date(row.at):new Date(row.episode.airdate+'T12:00:00');
   const date=dateFormat.format(day);
   const airtime=hasTime?timeFormat.format(day):'TIME TBA';
-  const index=countdown.days===0?0:countdown.days===1?1:countdown.days<=endOfWeek?2:3;
+  const inMonth=day.getFullYear()===now.getFullYear()&&day.getMonth()===now.getMonth();
+  const index=countdown.days<=endOfWeek?0:inMonth?1:2;
   return [{...row,releaseAt:hasTime?row.at:undefined,date,airtime,countdown,index,
    sortTime:hasTime?+day:Infinity}];
  }).sort((a,b)=>a.countdown.days-b.countdown.days||a.sortTime-b.sortTime||

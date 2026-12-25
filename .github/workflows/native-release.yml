@@ -2,6 +2,9 @@ name: Traky iPhone release
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [app.json]
 
 permissions:
   contents: read

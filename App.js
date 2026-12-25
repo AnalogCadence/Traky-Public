@@ -4,6 +4,8 @@ import {SafeAreaProvider,SafeAreaView as PlatformInsets,initialWindowMetrics} fr
 import Storage from '@react-native-async-storage/async-storage';
 import {LinearGradient} from 'expo-linear-gradient';
 import TabShell from './src/TabShell';
+import SwipeWatchCard from './src/SwipeWatchCard';
+import {exactWatchEventId} from './src/swipe-watch.mjs';
 import {clearEpisodeAlerts,useEpisodeAlerts} from './src/TrakyEpisodeAlerts';
 import DetailMenu from './src/DetailMenu';
 import {menuLabel} from './src/menu-style.mjs';
@@ -305,6 +307,7 @@ function TrakyApp(){
  const [extras,setExtras]=useState({}),[hits,setHits]=useState([]),[searchStatus,setSearchStatus]=useState(''),[live,setLive]=useState([]);
  const [episodeCache,setEpisodeCache]=useState({}),[detail,setDetail]=useState(null),[episodeStatus,setEpisodeStatus]=useState(''),[cast,setCast]=useState([]),[castVisible,setCastVisible]=useState(false),[season,setSeason]=useState(null),[episode,setEpisode]=useState(null);
  const [sheet,setSheet]=useState(initialSheet),[field,setField]=useState(''),[watchedDay,setWatchedDay]=useState(today),[review,setReview]=useState(''),[spoiler,setSpoiler]=useState(false),[reveal,setReveal]=useState(false),[notice,setNotice]=useState('');
+ const [watchUndo,setWatchUndo]=useState(null);
  const [traktSession,setTraktSession]=useState(null),[remote,setRemote]=useState(null),[syncBusy,setSyncBusy]=useState(false),[traktMessage,setTraktMessage]=useState('');
  const [showProfile,setShowProfile]=useState(false),[profileReady,setProfileReady]=useState(false);
  const [profileCard,setProfileCard]=useState(null),[profileRetry,setProfileRetry]=useState(0),[brokenAvatar,setBrokenAvatar]=useState(null);
@@ -591,6 +594,8 @@ function TrakyApp(){
  },[fromAccount,queueKey,tab,queueTry,calendarOpen]);
 
  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),3000);return()=>clearTimeout(t);},[notice]);
+ useEffect(()=>{if(!watchUndo)return;const t=setTimeout(()=>setWatchUndo(null),7000);return()=>clearTimeout(t);},[watchUndo]);
+ useEffect(()=>{setWatchUndo(null);},[traktSession]);
  const catalog=useMemo(()=>featured.map(m=>extras[m.key]?{...m,...Object.fromEntries(Object.entries(extras[m.key]).filter(([,v])=>v!=null))}:m),[extras]);
  const allLocal=merge([...catalog,...Object.values(state.saved).map(x=>x.item),...state.log.map(x=>x.item),...state.lists.flatMap(x=>x.entries)]);
  const [genreFetch,setGenreFetch]=useState({genre:'',items:[],loading:false,failed:false});
@@ -677,16 +682,31 @@ function TrakyApp(){
    }finally{writeLock.current=false;setSyncBusy(false);}
  };
  const labelLocal=(text,unmatched=false)=>setNotice(unmatched?text+' on this device. No Trakt match.':text);
- const log=(m,e,date=today())=>{
-   const storeLocal=(unmatched=false)=>{change({type:'log',item:m,episode:e,date,id:newId()});labelLocal(e?`${code(e)} logged`:`${m.title} logged`,unmatched);};
+ const log=async(m,e,date=today(),withUndo=false)=>{
+   if(withUndo)setWatchUndo(null);
+   const storeLocal=(unmatched=false)=>{const id=newId();change({type:'log',item:m,episode:e,date,id});labelLocal(e?`${code(e)} logged`:`${m.title} logged`,unmatched);if(withUndo)setWatchUndo({localId:id});};
    if(!traktSession){storeLocal();return;}
-   syncWrite(async session=>{
+   let undoReceipt=null;
+   await syncWrite(async session=>{
     const item=await resolveTitle(session,m);const ep=item&&e?await resolveEpisode(session,item,e):null;
     if(!item||(e&&!ep)){storeLocal(true);return false;}
-    assertWrite(await session.log(item,ep,watchTimestamp(date)),'history');
+    const timestamp=watchTimestamp(date,withUndo?new Date(Math.floor(Date.now()/1000)*1000):new Date());
+    assertWrite(await session.log(item,ep,timestamp),'history');
+    if(withUndo&&ep?.ids?.trakt){
+     try{const at=Date.parse(timestamp);const rows=await session.viewingHistory(1,new Date(at-1000).toISOString(),new Date(at+1000).toISOString());
+      const id=exactWatchEventId(rows,ep.ids.trakt,timestamp);if(id!=null)undoReceipt={session,id};
+     }catch{/* The watch was written; never guess at a remote history ID. */}
+    }
     if(local.checkIn&&sameTitle(local.checkIn.item,m)&&epKey(m,local.checkIn.episode)===epKey(m,e))change({type:'clearCheckIn'});
     return true;
    },'Watch synced to Trakt');
+   if(undoReceipt&&sessionGuard.current===undoReceipt.session)setWatchUndo(undoReceipt);
+ };
+ const undoWatch=()=>{
+  const receipt=watchUndo;if(!receipt||syncBusy)return;setWatchUndo(null);
+  if(receipt.localId){change({type:'removeLog',id:receipt.localId});setNotice('Watch removed');return;}
+  if(sessionGuard.current!==receipt.session)return;
+  void syncWrite(async session=>{const result=await session.removeWatch(receipt.id);if(!result?.deleted?.episodes)throw new Error('Trakt did not confirm the removal. Refresh before retrying.');clearArchive();return true;},'Watch removed from Trakt');
  };
  const save=m=>{
    const cs=cloudSaved(m),ls=localSaved(m);
@@ -736,7 +756,8 @@ function TrakyApp(){
    const checked=nextFor(m);
    const progressFromGuide=progress(state,m,episodesFor(m));
    const p=strict&&fromAccount?{...(checked?.computed||{}),next:checked?.episode}: {...progressFromGuide,next:checked?.episode||progressFromGuide.next};
-   return <EpisodeCard>
+   const disabled=fromAccount&&(syncBusy||queueLoading);
+   const renderCard=({mark,reveal}={})=><EpisodeCard>
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${m.title}`} onPress={()=>open(m)} style={[s.row,{gap:9}]}>
       <Poster media={m} style={{width:30,height:43,borderRadius:6}}/>
       <View style={{flex:1}}><Txt style={s.watchTitle}>{m.title} <Meta>{m.year}</Meta></Txt>
@@ -744,13 +765,13 @@ function TrakyApp(){
       </View><Meta>{p.total?`${p.watched} / ${p.total}${strict&&fromAccount||episodeCache[m.key]?'':'*'}`:p.next?'Up next':'Series'}</Meta>
     </Pressable>
     <View style={[s.row,{gap:10,marginTop:9}]}>
-     <Pressable accessibilityRole="button" accessibilityLabel={p.next?`Open ${p.next.name}`:`View ${m.title}`} style={[s.row,{gap:9,flex:1}]} onPress={()=>{open(m);if(p.next)setEpisode(p.next);}}>
+     <Pressable accessibilityRole="button" accessibilityLabel={p.next?`Open ${p.next.name}`:`View ${m.title}`} accessibilityActions={p.next&&mark&&!disabled?[{name:'markWatched',label:'Mark as watched'}]:undefined} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==='markWatched')mark?.();}} onLongPress={p.next&&reveal&&!disabled?reveal:undefined} style={[s.row,{gap:9,flex:1}]} onPress={()=>{open(m);if(p.next)setEpisode(p.next);}}>
       <Poster media={m} art={p.next?.image} episode={p.next} banner style={{width:91,height:51,borderRadius:8}}/>
       <View style={{flex:1,gap:3}}><Meta>{p.next?code(p.next):episodeCache[m.key]?'UP TO DATE':'EPISODE GUIDE'}</Meta><Txt numberOfLines={2} style={{fontWeight:'700'}}>{p.next?.name||'View episodes'}</Txt></View>
      </Pressable>
-     {p.next&&<Btn text="✓" label="Log next episode" disabled={fromAccount&&(syncBusy||queueLoading)} onPress={()=>log(m,p.next)} style={[s.tick,s.episodeTick]} textStyle={s.episodeTickText}/>}
     </View>
    </EpisodeCard>;
+   return p.next?<SwipeWatchCard key={epKey(m,p.next)} disabled={disabled} onMark={()=>log(m,p.next,today(),true)} accent={theme.p.accent} onAccent={theme.p.onAccent} surface={theme.p.episodeCard}>{renderCard}</SwipeWatchCard>:renderCard();
  }
  const episodeAirDate=Platform.OS==='ios'?episodeAirLabel(episode):'';
  const episodeNotReleased=!!episode?.calendarUpcoming&&(Number.isFinite(episode.releaseAt)?episode.releaseAt>Date.now():episode.airdate>today());
@@ -997,7 +1018,7 @@ function TrakyApp(){
      </View>
     </View>
    </ScreenInsets>
-   {!!notice&&!overlay&&<View accessibilityRole="alert" style={s.toast}><Txt style={{color:'#fff'}}>{notice}</Txt></View>}
+   {watchUndo&&!overlay?<View style={[s.toast,s.undoToast]}><Txt style={{color:'#fff'}}>Marked watched</Txt><Pressable disabled={syncBusy} accessibilityRole="button" accessibilityLabel="Undo mark as watched" onPress={undoWatch} hitSlop={10}><Txt style={{color:accent,fontWeight:'750'}}>UNDO</Txt></Pressable></View>:!!notice&&!overlay&&<View accessibilityRole="alert" style={s.toast}><Txt style={{color:'#fff'}}>{notice}</Txt></View>}
    <Modal visible={!!overlay} presentationStyle="fullScreen" statusBarTranslucent={Platform.OS==='android'} navigationBarTranslucent={Platform.OS==='android'} animationType="fade" onRequestClose={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}>
     <ModalInsets style={s.modal}><View style={[s.frame,width>760&&{maxWidth:700}]}><View style={[s.space,s.modalBar]}>
      <Btn text="‹  Back" label="Back" onPress={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}/>{useDetailMenu?<DetailMenu groups={groups} onAction={detailAction} accent={accent} mode={mode}/>:<Meta>TRAKY</Meta>}
@@ -1061,7 +1082,7 @@ return StyleSheet.create({
   calendarTimeChip:{alignSelf:'flex-start',borderRadius:8,paddingHorizontal:7,paddingVertical:4,backgroundColor:p.tint,borderColor:p.episodeEdge,borderWidth:StyleSheet.hairlineWidth},
   calendarTimeText:{color:accent,fontSize:11,fontWeight:'750',fontVariant:['tabular-nums']},
   calendarEpisodePoster:{width:92,height:52,borderRadius:8},calendarShowTitle:{fontSize:15,fontWeight:'650'},calendarEpisodeTitle:{fontSize:15,fontWeight:'760'},
- mediaLine:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:7,paddingVertical:7,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:line},watchTitle:{fontSize:15,fontWeight:'730',marginBottom:6},progressRail:{height:4,borderRadius:2,backgroundColor:p.track,overflow:'hidden'},progressFill:{height:'100%',backgroundColor:p.tabActive,borderRadius:2},tick:{borderWidth:1,borderColor:p.edge,backgroundColor:'transparent',minWidth:iosButtons?44:39,paddingHorizontal:6},episodeTick:{backgroundColor:p.tint,borderColor:p.accent},episodeTickText:{color:p.accent,fontSize:17,fontWeight:'750'},
+ mediaLine:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:7,paddingVertical:7,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:line},watchTitle:{fontSize:15,fontWeight:'730',marginBottom:6},progressRail:{height:4,borderRadius:2,backgroundColor:p.track,overflow:'hidden'},progressFill:{height:'100%',backgroundColor:p.accent,borderRadius:2},tick:{borderWidth:1,borderColor:p.edge,backgroundColor:'transparent',minWidth:iosButtons?44:39,paddingHorizontal:6},episodeTick:{backgroundColor:p.tint,borderColor:p.accent},episodeTickText:{color:p.accent,fontSize:17,fontWeight:'750'},
  exploreShowCard:{flex:1,padding:5,paddingBottom:8},exploreCardPoster:{width:'100%',aspectRatio:2/3,borderRadius:13},exploreChipSelected:{borderColor:accent},
  outlinedTile:{backgroundColor:p.episodeCard,borderColor:p.episodeEdge,borderWidth:1,borderRadius:18},
  profileSettings:{minHeight:44},profileContents:{paddingTop:8},
@@ -1077,7 +1098,7 @@ return StyleSheet.create({
  statValue:{fontWeight:'800',fontSize:22,maxWidth:'100%'},statLabel:{textAlign:'center'},
  feature:{backgroundColor:forest,padding:17,borderRadius:18,gap:8},stats:{flexDirection:'row',gap:8},stat:{flex:1,minWidth:0,alignItems:'center',paddingHorizontal:4,paddingVertical:13,backgroundColor:p.episodeCard,borderColor:p.episodeEdge,borderWidth:1,borderRadius:18},note:{backgroundColor:card,borderRadius:15,padding:14,gap:6},actions:{flexDirection:'row',flexWrap:'wrap',gap:7},
  triangle:{width:0,height:0,borderTopWidth:7,borderBottomWidth:7,borderLeftWidth:11,borderTopColor:'transparent',borderBottomColor:'transparent'},
- modal:{flex:1,backgroundColor:paper},modalBar:{padding:13,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:line},detailTitle:{fontWeight:'850',fontSize:25,letterSpacing:-.7},input:{fontSize:15,color:ink,paddingHorizontal:12,paddingVertical:11,borderRadius:12,backgroundColor:p.input,borderWidth:1,borderColor:line},ratingGrid:{flexDirection:'row',flexWrap:'wrap',gap:7},toast:{position:'absolute',alignSelf:'center',bottom:64,backgroundColor:forest,borderRadius:18,padding:11},
+ modal:{flex:1,backgroundColor:paper},modalBar:{padding:13,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:line},detailTitle:{fontWeight:'850',fontSize:25,letterSpacing:-.7},input:{fontSize:15,color:ink,paddingHorizontal:12,paddingVertical:11,borderRadius:12,backgroundColor:p.input,borderWidth:1,borderColor:line},ratingGrid:{flexDirection:'row',flexWrap:'wrap',gap:7},toast:{position:'absolute',alignSelf:'center',bottom:64,backgroundColor:forest,borderRadius:18,padding:11},undoToast:{bottom:110,flexDirection:'row',alignItems:'center',gap:22,borderWidth:1,borderColor:line},
 });
 }
 const themes=Object.fromEntries(Object.entries(palettes).map(([mode,p])=>[mode,{mode,p,s:makeStyles(p)}]));

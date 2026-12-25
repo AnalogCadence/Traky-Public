@@ -38,9 +38,9 @@ test('backgrounds are neutral gray while keeping green accents',()=>{
  assert.ok(luminance(palettes.light.paper)>.8);
 });
 
-test('dark controls, progress indicators and active tabs share one mint accent',()=>{
+test('dark controls retain mint; active tabs are neutral in both themes',()=>{
  assert.equal(mintAccent,'#8FE8BB');
  assert.equal(palettes.dark.accent,mintAccent);
- assert.equal(palettes.dark.tabActive,mintAccent);
- assert.equal(palettes.light.tabActive,palettes.light.accent);
+ assert.equal(palettes.dark.tabActive,palettes.dark.ink);
+ assert.equal(palettes.light.tabActive,palettes.light.ink);
 });

@@ -7,7 +7,6 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {dockAfterScroll,glassDockInsets,initialDockScroll,nativeIosTabs,tabLabel} from './tab-layout.mjs';
 
 import {menuLabel} from './menu-style.mjs';
-import {mintAccent} from './theme.mjs';
 
 const symbols={
  Home:'tv',
@@ -86,7 +85,7 @@ function GlassTabs({contentKey,renderContent,tabs,selected,onSelect,paper,search
     {tabs.map(([name])=>{
      const label=tabLabel(Platform.OS,name);
      const isSelected=selected===name;
-     const color=isSelected?mintAccent:foreground;
+     const color=foreground;
      return <Pressable key={name} accessibilityRole="tab" accessibilityLabel={label}
        accessibilityState={{selected:isSelected}} onPress={()=>onSelect(name)}
        style={({pressed})=>[styles.tab,isSelected&&{backgroundColor:activeFill},pressed&&styles.pressed]}>
@@ -105,7 +104,7 @@ function GlassTabs({contentKey,renderContent,tabs,selected,onSelect,paper,search
      style={({pressed})=>[styles.searchAction,searchActive&&{backgroundColor:activeFill},pressed&&styles.pressed]}>
      <View accessibilityElementsHidden style={styles.searchIcon}>
       <Host style={styles.root} colorScheme="dark">
-       <Image systemName="magnifyingglass" modifiers={searchSymbolFont} color={searchActive?mintAccent:foreground}/>
+       <Image systemName="magnifyingglass" modifiers={searchSymbolFont} color={foreground}/>
       </Host>
      </View>
     </Pressable>
