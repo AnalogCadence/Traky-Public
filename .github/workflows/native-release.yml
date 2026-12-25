@@ -2,6 +2,15 @@ name: Personal native build
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app.json
+      - App.js
+      - src/**
+      - assets/**
+      - package.json
+      - package-lock.json
 
 permissions:
   contents: read
