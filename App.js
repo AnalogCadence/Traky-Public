@@ -1,3 +1,4 @@
+import appConfig from './app.json';
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {Alert,AppState,Appearance,Image,Keyboard,Linking,Modal,Platform,Pressable,RefreshControl,SafeAreaView,ScrollView,Share,StatusBar,StyleSheet,Switch,Text,TextInput as RNTextInput,View,useWindowDimensions} from 'react-native';
 import {SafeAreaProvider,SafeAreaView as PlatformInsets,initialWindowMetrics} from 'react-native-safe-area-context';
@@ -23,7 +24,7 @@ import {mediaUrl,traktImageUrl,cachedArtwork} from './src/artwork.mjs';
 import {genreMatches} from './src/genres.mjs';
 import {calendarPath,calendarWatchProgress,readCalendar,displayRelease,episodeAirLabel,groupCalendarEpisodes,personalDays,globalDays} from './src/calendar.mjs';
 import {tabletLayout} from './src/tablet-layout.mjs';
-import {profileDisplayKey,readProfileDetails} from './src/trakt-profile.mjs';
+import {profileDisplayKey,profileDisplayEnabled,readProfileDetails} from './src/trakt-profile.mjs';
 import {statsWindow,summarizeViewing,viewingSeries,accountViewing,statsLog,rankedTraktShows,historyRowId,watchedShowRowId,collectViewingPages} from './src/viewing-stats.mjs';
 import {mintAccent,palettes,themeMode,themeStorageKey,themeChoices,systemColorScheme} from './src/theme.mjs';
 const Theme=createContext(null);
@@ -49,6 +50,26 @@ async function share(m,more=''){const message=`${m.title}${m.year?' ('+m.year+')
 const Txt=({children,style,...rest})=>{const {s}=useTheme();return <Text style={[s.text,style]} {...rest}>{children}</Text>;};
 const Meta=({children,style,...rest})=>{const {s}=useTheme();return <Txt style={[s.meta,style]} {...rest}>{children}</Txt>;};
 const Head=({children})=>{const {s}=useTheme();return <Txt accessibilityRole="header" style={s.heading}>{children}</Txt>;};
+const settingsIcons={
+ profile:require('./assets/settings-icons/profile.png'),
+ hidden:require('./assets/settings-icons/hidden.png'),
+ bell:require('./assets/settings-icons/bell.png'),
+ tv:require('./assets/settings-icons/tv.png'),
+ layers:require('./assets/settings-icons/layers.png'),
+ info:require('./assets/settings-icons/info.png'),
+ code:require('./assets/settings-icons/code.png'),
+};
+function SettingsSection({title,children}){
+ const {s}=useTheme();
+ return <View style={s.settingsSection}><Txt accessibilityRole="header" style={s.settingsSectionTitle}>{title}</Txt>{children}</View>;
+}
+function SettingsIcon({name}){const {s}=useTheme();return <Image source={settingsIcons[name]} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.settingsIcon}/>;}
+function SettingsRow({icon,label,description,value,onPress,trailing,divider=false,accessibilityLabel}){
+ const {s}=useTheme();
+ const style=[s.settingsRow,divider&&s.settingsDivider];
+ const content=<><SettingsIcon name={icon}/><View style={s.settingsRowText}><Txt style={s.settingsLabel}>{label}</Txt>{!!description&&<Meta style={s.settingsDescription}>{description}</Meta>}</View>{value!=null?<Meta style={s.settingsValue}>{value}</Meta>:trailing??(onPress?<Txt accessible={false} style={s.settingsChevron}>›</Txt>:null)}</>;
+ return onPress?<Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel??label} onPress={onPress} style={({pressed})=>[...style,pressed&&s.pressed]}>{content}</Pressable>:<View style={style}>{content}</View>;
+}
 function TextInput(props){const {p,mode}=useTheme();return <RNTextInput keyboardAppearance={systemColorScheme(mode)} placeholderTextColor={p.dim} {...props}/>;}
 function Btn({text,onPress,primary=false,style,textStyle,label,disabled=false,menuCase=true}){
  const {s,p}=useTheme();
@@ -323,7 +344,7 @@ function TrakyApp(){
  const [profileCard,setProfileCard]=useState(null),[profileRetry,setProfileRetry]=useState(0),[brokenAvatar,setBrokenAvatar]=useState(null);
  useEffect(()=>{
   let active=true;
-  Storage.getItem(profileDisplayKey).then(value=>{if(active)setShowProfile(value==='on');}).catch(()=>{})
+  Storage.getItem(profileDisplayKey).then(value=>{if(active)setShowProfile(profileDisplayEnabled(value));}).catch(()=>{})
    .finally(()=>{if(active)setProfileReady(true);});
   return()=>{active=false;};
  },[]);
@@ -333,7 +354,7 @@ function TrakyApp(){
   try{await Storage.setItem(profileDisplayKey,enabled?'on':'off');}catch{setNotice('Could not save the profile display preference on this device.');}
  };
  useEffect(()=>{
-  if(!showProfile||!traktSession)return;
+  if(!profileReady||!showProfile||!traktSession)return;
   let active=true;
   const session=traktSession;
   setProfileCard({session,status:'loading'});
@@ -342,7 +363,7 @@ function TrakyApp(){
    if(active)setProfileCard({session,status:'ready',...readProfileDetails(profile)});
   }).catch(()=>{if(active)setProfileCard({session,status:'error'});});
   return()=>{active=false;};
- },[showProfile,traktSession,profileRetry]);
+ },[profileReady,showProfile,traktSession,profileRetry]);
  const visibleProfile=profileCard?.session===traktSession?profileCard:null;
  const [watchTotals,setWatchTotals]=useState(null),[watchTotalsRetry,setWatchTotalsRetry]=useState(0);
  const [calendarView,setCalendarView]=useState('My shows'),[calendarRetry,setCalendarRetry]=useState(0),[calendarLimit,setCalendarLimit]=useState(40);
@@ -809,13 +830,19 @@ function TrakyApp(){
  const watchTime=accountWatches?(accountWatchTotal?formatWatchTime(accountWatchTotal.minutes):'…'):formatWatchTime(localTvWatchMinutes(local.log));
  const noteOf=detail?state.reviews[epKey(detail,targetEpisode)]:null;
  const noteTarget=noteOf;
- const renderTraktSettings=()=><View style={s.note}>
-    <Txt style={{fontWeight:'800'}}>{remote?`Connected as ${remote.username}`:'Trakt account'}</Txt>
-    <Meta>{signingNative?'Connect Trakt to sync watch history, watchlist and ratings both ways while Traky is open. Older local activity won’t be uploaded.':canConnect?'Connect Trakt to sync watch history, watchlist and ratings both ways while this tab is open. Older local activity won’t be uploaded.':web?'Open the private Traky page in your browser to connect your account.':'Trakt isn’t configured for this build.'}</Meta>
-    {!!traktMessage&&<Txt accessibilityRole="alert">{traktMessage}</Txt>}
-    {canConnect&&!inFrame?(traktSession?<View style={[s.row,{gap:8,flexWrap:'wrap'}]}><Btn text="Refresh Trakt" disabled={syncBusy} onPress={()=>{clearArchive();refreshTrakt(traktSession);}}/><Btn text="Disconnect" disabled={syncBusy} onPress={()=>disconnectTrakt(traktSession)}/></View>:<Btn text={authBusy?'Connecting…':'Connect Trakt'} primary disabled={authBusy} onPress={connectTrakt}/>):canOpenBrowser?<Btn text="Open Traky in browser" primary onPress={()=>Linking.openURL(accountLink)}/>:<Meta>Trakt sign-in is unavailable in this browser. Use Safari or Chrome with JavaScript and session storage enabled.</Meta>}
-    {lastSync>0&&<Meta>Last synced at {new Date(lastSync).toLocaleTimeString()}</Meta>}
-    {syncBusy&&<Meta>Updating Trakt…</Meta>}
+ const renderTraktSettings=()=><View style={s.settingsCard}>
+    <View style={s.settingsAccountTop}>
+     <View style={[s.settingsAccountMark,{backgroundColor:traktSession?accent:p.track}]}><Txt accessible={false} style={{fontSize:20,fontWeight:'800',color:traktSession?p.onAccent:p.dim}}>{traktSession?'✓':'○'}</Txt></View>
+     <View style={s.settingsRowText}><Txt style={s.settingsAccountName}>Trakt</Txt>
+      <Meta style={s.settingsDescription}>{syncBusy?'Updating…':lastSync>0?'Last synced at '+new Date(lastSync).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):traktSession?'Two-way sync enabled':'Connect your account'}</Meta></View>
+     <Txt style={[s.settingsStatus,{color:traktSession?accent:p.dim}]}>{traktSession?'Connected':'Not connected'}</Txt>
+    </View>
+    {!traktSession&&<Meta style={s.settingsAccountHint}>{signingNative?'Connect Trakt to sync watch history, watchlist and ratings both ways while Traky is open. Older local activity won’t be uploaded.':canConnect?'Connect Trakt to sync watch history, watchlist and ratings both ways while this tab is open. Older local activity won’t be uploaded.':web?'Open the private Traky page in your browser to connect your account.':'Trakt isn’t configured for this build.'}</Meta>}
+    {!!traktMessage&&<Meta accessibilityRole="alert" style={s.settingsAccountHint}>{traktMessage}</Meta>}
+    {canConnect&&!inFrame?(traktSession?<View style={s.settingsAccountActions}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Refresh Trakt" accessibilityState={{disabled:syncBusy}} disabled={syncBusy} onPress={()=>{clearArchive();refreshTrakt(traktSession);}} style={({pressed})=>[s.settingsAccountAction,pressed&&s.pressed,syncBusy&&{opacity:.45}]}><Txt style={s.settingsLabel}>REFRESH</Txt></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Disconnect" accessibilityState={{disabled:syncBusy}} disabled={syncBusy} onPress={()=>disconnectTrakt(traktSession)} style={({pressed})=>[s.settingsAccountAction,s.settingsActionDivider,pressed&&s.pressed,syncBusy&&{opacity:.45}]}><Txt style={[s.settingsLabel,{color:p.dim}]}>DISCONNECT</Txt></Pressable>
+     </View>:<Btn text={authBusy?'Connecting…':'Connect Trakt'} primary disabled={authBusy} style={s.settingsConnect} onPress={connectTrakt}/>):canOpenBrowser?<Btn text="Open Traky in browser" primary style={s.settingsConnect} onPress={()=>Linking.openURL(accountLink)}/>:<Meta style={s.settingsAccountHint}>Trakt sign-in is unavailable in this browser. Use Safari or Chrome with JavaScript and session storage enabled.</Meta>}
    </View>;
  const countsForCalendar=item=>calendarWatchProgress(
    fromAccount?nextFor(item)?.computed:null,
@@ -886,25 +913,44 @@ function TrakyApp(){
     trailing={<Btn text={status==='hidden'?'Unhide':'Resume'} label={`${status==='hidden'?'Unhide':'Resume'} ${item.title}`} onPress={()=>updateShowPreference(item,null)}/>}/>):<Meta>No hidden or dropped shows.</Meta>}
    <Btn text="Back to settings" onPress={()=>setSheet({mode:'settings'})}/>
   </>;
-  if(sheet.mode==='settings')return <><Head>SETTINGS</Head><Head>APPEARANCE</Head>
-   <View style={s.note}><Txt style={{fontWeight:'750'}}>THEME</Txt>
-    {themeChoices.map(choice=>{
-     const chosen=mode===choice.value;
-     return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityState={{checked:chosen,disabled:!themeReady}} disabled={!themeReady}
-      onPress={()=>changeTheme(choice.value)} style={({pressed})=>[s.themeChoice,chosen&&{borderColor:accent},pressed&&s.pressed]}>
-      <View style={[s.themeSwatch,{backgroundColor:palettes[choice.value].paper}]}/><Txt style={{flex:1,fontWeight:'700'}}>{menuLabel(choice.label)}</Txt>
-      <Txt style={{color:chosen?accent:p.dim,fontSize:20}}>{chosen?'✓':'○'}</Txt>
-     </Pressable>;
-    })}
-   </View>
-   <View style={[s.note,s.space]}><View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>SHOW PROFILE PHOTO AND BIO</Txt><Meta>Show these details from your connected Trakt account in your Profile tab. This doesn’t change your Trakt privacy settings.</Meta></View>
-    <Switch accessibilityLabel="Show profile photo and bio" value={showProfile} onValueChange={changeProfileDisplay} disabled={!profileReady} trackColor={{false:p.switchOff,true:accent}} thumbColor={mode!=='light'?p.onAccent:undefined} ios_backgroundColor={p.switchOff}/>
-   </View>{mobileTabScreens(Platform.OS)&&<Btn text="Hidden and dropped shows" onPress={()=>setSheet({mode:'showPreferences'})}/>} {renderTraktSettings()}
-   {mobileTabScreens(Platform.OS)&&<><Head>NOTIFICATIONS</Head><View style={[s.note,s.space]}>
-    <View style={{flex:1,gap:4}}><Txt style={{fontWeight:'750'}}>NEW EPISODE ALERTS</Txt><Meta>{traktSession?'Get an alert at the scheduled airtime for shows in your Trakt calendar. Open Traky regularly to keep the schedule current.':'Connect Trakt to get alerts for shows in your personal calendar.'}</Meta>
-    {episodeAlerts.blocked&&<Btn text="Open device settings" onPress={episodeAlerts.openSettings}/>}</View>
-    <Switch accessibilityLabel="New episode alerts" value={episodeAlerts.enabled} onValueChange={episodeAlerts.change} disabled={!episodeAlerts.ready||(!traktSession&&!episodeAlerts.enabled)} trackColor={{false:p.switchOff,true:accent}} ios_backgroundColor={p.switchOff}/>
-   </View></>}<Head>ABOUT TRAKY</Head><Meta>Trakt is optional. While connected, new changes to matched titles sync automatically. Older local activity and private reviews stay on this device. Traky uses Trakt but is not endorsed or certified by Trakt.</Meta><Btn text="TV data by TVmaze (CC BY-SA)" onPress={()=>Linking.openURL('https://www.tvmaze.com/api#licensing')}/><Btn text="Trakt APIs and developer setup" onPress={()=>Linking.openURL('https://developer.trakt.tv/docs/authentication-oauth')}/></>;
+  if(sheet.mode==='settings')return <>
+   <SettingsSection title="ACCOUNT">{renderTraktSettings()}</SettingsSection>
+   <SettingsSection title="APPEARANCE">
+    <View style={[s.settingsCard,s.settingsThemeGrid]}>
+     {themeChoices.map(choice=>{
+      const chosen=mode===choice.value;
+      return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityState={{checked:chosen,disabled:!themeReady}} disabled={!themeReady}
+       onPress={()=>changeTheme(choice.value)} style={({pressed})=>[s.settingsThemeTile,chosen&&{borderColor:accent,borderWidth:2},pressed&&s.pressed]}>
+       <View style={[s.settingsThemeSwatch,{backgroundColor:palettes[choice.value].paper}]}/>
+       {chosen&&<View style={[s.settingsThemeCheck,{backgroundColor:accent}]}><Txt accessible={false} style={{color:p.onAccent,fontWeight:'800',fontSize:12}}>✓</Txt></View>}
+       <Txt style={s.settingsThemeLabel} numberOfLines={2}>{menuLabel(choice.label)}</Txt>
+      </Pressable>;
+     })}
+    </View>
+   </SettingsSection>
+   <SettingsSection title="PREFERENCES">
+    <View style={s.settingsCard}>
+     <SettingsRow icon="profile" label="PROFILE PHOTO & BIO" trailing={<Switch accessibilityLabel="Show profile photo and bio" value={showProfile} onValueChange={changeProfileDisplay} disabled={!profileReady} trackColor={{false:p.switchOff,true:accent}} thumbColor={mode!=='light'?p.onAccent:undefined} ios_backgroundColor={p.switchOff}/>}/>
+     {mobileTabScreens(Platform.OS)&&<SettingsRow divider icon="hidden" label="HIDDEN & DROPPED SHOWS" accessibilityLabel="Hidden and dropped shows" onPress={()=>setSheet({mode:'showPreferences'})}/>}
+    </View>
+   </SettingsSection>
+   {mobileTabScreens(Platform.OS)&&<SettingsSection title="NOTIFICATIONS">
+    <View style={s.settingsCard}>
+     <SettingsRow icon="bell" label="NEW EPISODE ALERTS" description={traktSession?'At scheduled airtime':'Connect Trakt to enable alerts'} trailing={<Switch accessibilityLabel="New episode alerts" value={episodeAlerts.enabled} onValueChange={episodeAlerts.change} disabled={!episodeAlerts.ready||(!traktSession&&!episodeAlerts.enabled)} trackColor={{false:p.switchOff,true:accent}} ios_backgroundColor={p.switchOff}/>}/>
+     {episodeAlerts.blocked&&<Btn text="Open device settings" style={s.settingsConnect} onPress={episodeAlerts.openSettings}/>}
+    </View>
+    <Meta>Open Traky regularly to keep the alert schedule current.</Meta>
+   </SettingsSection>}
+   <SettingsSection title="ABOUT TRAKY">
+    <View style={s.settingsCard}>
+     <SettingsRow icon="tv" label="TV DATA & CREDITS" accessibilityLabel="TV data by TVmaze (CC BY-SA)" onPress={()=>Linking.openURL('https://www.tvmaze.com/api#licensing')}/>
+     <SettingsRow divider icon="layers" label="TRAKT API" accessibilityLabel="Trakt APIs and developer setup" onPress={()=>Linking.openURL('https://developer.trakt.tv/docs/authentication-oauth')}/>
+     <SettingsRow divider icon="info" label="VERSION" value={appConfig.expo.version}/>
+     <SettingsRow divider icon="code" label="DEVELOPER" value="AnalogCadence"/>
+    </View>
+    <Meta>Trakt is optional. While connected, new changes to matched titles sync automatically. Older local activity and private reviews stay on this device. Traky uses Trakt but is not endorsed or certified by Trakt.</Meta>
+   </SettingsSection>
+  </>;
   return null;
  };
  function body(){
@@ -1046,11 +1092,13 @@ function TrakyApp(){
     </View>
    </ScreenInsets>
    {watchUndo&&!overlay?<View style={[s.toast,s.undoToast]}><Txt style={{color:'#fff'}}>Marked watched</Txt><Pressable disabled={syncBusy} accessibilityRole="button" accessibilityLabel="Undo mark as watched" onPress={undoWatch} hitSlop={10}><Txt style={{color:accent,fontWeight:'750'}}>UNDO</Txt></Pressable></View>:!!notice&&!overlay&&<View accessibilityRole="alert" style={s.toast}><Txt style={{color:'#fff'}}>{notice}</Txt></View>}
-   <Modal visible={!!overlay} presentationStyle="fullScreen" statusBarTranslucent={Platform.OS==='android'} navigationBarTranslucent={Platform.OS==='android'} animationType="fade" onRequestClose={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}>
-    <ModalInsets style={s.modal}><View style={[s.frame,width>760&&{maxWidth:700}]}><View style={[s.space,s.modalBar]}>
-     <Btn text="‹  Back" label="Back" onPress={()=>{if(sheet)setSheet(null);else if(episode)setEpisode(null);else setDetail(null);}}/>{useDetailMenu?<DetailMenu groups={groups} onAction={detailAction} accent={accent} mode={systemColorScheme(mode)}/>:<Meta>TRAKY</Meta>}
-    </View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.contents} alwaysBounceVertical={sheet?.mode==='calendar'?true:undefined} refreshControl={sheet?.mode==='calendar'?refreshControl:undefined}>
+   <Modal visible={!!overlay} presentationStyle="fullScreen" statusBarTranslucent={Platform.OS==='android'} navigationBarTranslucent={Platform.OS==='android'} animationType="fade" onRequestClose={()=>{if(sheet){if(sheet.mode==='showPreferences')setSheet({mode:'settings'});else setSheet(null);}else if(episode)setEpisode(null);else setDetail(null);}}>
+    <ModalInsets style={s.modal}><View style={[s.frame,width>760&&{maxWidth:700}]}>{sheet?.mode==='settings'?<View style={s.settingsHeader}>
+     <Txt accessibilityRole="header" style={s.settingsTitle}>SETTINGS</Txt><Pressable accessibilityRole="button" accessibilityLabel="Close settings" onPress={()=>setSheet(null)} style={({pressed})=>[s.settingsClose,pressed&&s.pressed]}><Txt accessible={false} style={s.settingsCloseText}>×</Txt></Pressable>
+    </View>:<View style={[s.space,s.modalBar]}>
+     <Btn text="‹  Back" label="Back" onPress={()=>{if(sheet){if(sheet.mode==='showPreferences')setSheet({mode:'settings'});else setSheet(null);}else if(episode)setEpisode(null);else setDetail(null);}}/>{useDetailMenu?<DetailMenu groups={groups} onAction={detailAction} accent={accent} mode={systemColorScheme(mode)}/>:<Meta>TRAKY</Meta>}
+    </View>}
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.contents,sheet?.mode==='settings'&&s.settingsContents]} alwaysBounceVertical={sheet?.mode==='calendar'?true:undefined} refreshControl={sheet?.mode==='calendar'?refreshControl:undefined}>
      {!!sheet?renderSheet():detail&&<>
       <EpisodeHeading episode={episode} style={[s.row,{alignItems:'flex-start',gap:14}]}>
        <Poster media={detail} art={episode?.image} episode={episode} style={{width:86,height:124}}/><View style={{flex:1,gap:6}}>
@@ -1099,7 +1147,28 @@ return StyleSheet.create({
  section:{gap:9},
  poster:{borderRadius:10,overflow:'hidden',backgroundColor:'#252525',justifyContent:'flex-end'},artRing:{position:'absolute',top:'11%',right:'-20%',width:'95%',aspectRatio:1,borderWidth:15,borderColor:mintAccent+'26',borderRadius:200},artSlash:{position:'absolute',width:'112%',height:'20%',backgroundColor:mintAccent+'22',top:'25%',left:'-20%',transform:[{rotate:'-32deg'}]},artTitle:{color:'#fff',fontSize:17,fontWeight:'840',lineHeight:18,paddingHorizontal:7,paddingBottom:9,letterSpacing:-.35},railTitle:{fontWeight:'740',marginTop:5,lineHeight:17},
  dock:{borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:line,backgroundColor:paper,paddingTop:4,paddingBottom:6},dockItems:{flexDirection:'row',width:'100%',alignSelf:'center',alignItems:'center'},tabletDock:{maxWidth:680},tab:{flex:1,minHeight:49,alignItems:'center',justifyContent:'center',gap:3},tabIcon:{color:p.tabInactive,fontSize:21,lineHeight:23},active:{color:p.tabActive,fontWeight:'850'},empty:{backgroundColor:p.subtle,borderRadius:16,padding:20,alignItems:'center',gap:11},emptyMark:{height:44,width:44,borderRadius:22,backgroundColor:p.tint,alignItems:'center',justifyContent:'center'},
- themeChoice:{flexDirection:'row',alignItems:'center',gap:12,borderWidth:1,borderColor:p.episodeEdge,borderRadius:16,padding:12},themeSwatch:{width:30,height:30,borderRadius:9,borderWidth:1,borderColor:p.edge},
+ settingsHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:16,paddingTop:14,paddingBottom:6,gap:12},
+ settingsTitle:{fontSize:34,fontWeight:'850',letterSpacing:-.7,flex:1},
+ settingsClose:{width:44,height:44,borderRadius:22,backgroundColor:p.selection,alignItems:'center',justifyContent:'center'},
+ settingsCloseText:{fontSize:29,lineHeight:32,fontWeight:'500'},
+ settingsContents:{paddingHorizontal:16,paddingTop:12,paddingBottom:28,gap:20},
+ settingsSection:{gap:9},settingsSectionTitle:{fontSize:13,fontWeight:'800',letterSpacing:.8,color:dim,marginLeft:5},
+ settingsCard:{backgroundColor:p.episodeCard,borderColor:p.episodeEdge,borderWidth:1,borderRadius:18,paddingHorizontal:12,overflow:'hidden'},
+ settingsRow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:12},
+ settingsDivider:{borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:p.edge},
+ settingsIcon:{width:24,height:24,tintColor:ink,resizeMode:'contain'},settingsRowText:{flex:1,minWidth:0,gap:3},
+ settingsLabel:{fontWeight:'750',fontSize:14},settingsDescription:{fontSize:12,lineHeight:17},settingsChevron:{fontSize:26,color:dim,lineHeight:28},
+ settingsValue:{fontSize:14,flexShrink:1,textAlign:'right'},settingsAccountTop:{flexDirection:'row',alignItems:'center',paddingVertical:14,gap:11},
+ settingsAccountMark:{width:32,height:32,borderRadius:16,alignItems:'center',justifyContent:'center'},
+ settingsAccountName:{fontWeight:'800',fontSize:17},settingsStatus:{fontWeight:'700',fontSize:13,textAlign:'right',flexShrink:1},
+ settingsAccountHint:{paddingBottom:10,lineHeight:17},settingsAccountActions:{flexDirection:'row',alignItems:'stretch',borderTopColor:p.edge,borderTopWidth:StyleSheet.hairlineWidth},
+ settingsAccountAction:{flex:1,minHeight:50,justifyContent:'center',alignItems:'center',paddingVertical:12},
+ settingsActionDivider:{borderLeftWidth:StyleSheet.hairlineWidth,borderLeftColor:p.edge},settingsConnect:{marginBottom:12},
+ settingsThemeGrid:{flexDirection:'row',gap:8,padding:12},settingsThemeTile:{flex:1,minWidth:0,position:'relative',borderWidth:1,borderColor:p.episodeEdge,borderRadius:14,padding:8,alignItems:'center',gap:9,justifyContent:'center'},
+ settingsThemeSwatch:{width:'100%',height:42,borderRadius:9,borderWidth:StyleSheet.hairlineWidth,borderColor:p.edge},
+ settingsThemeCheck:{position:'absolute',top:5,right:5,width:20,height:20,borderRadius:10,alignItems:'center',justifyContent:'center'},
+ settingsThemeLabel:{fontSize:11,fontWeight:'800',textAlign:'center',minHeight:26,textAlignVertical:'center'},
+
  episodeCard:{backgroundColor:p.episodeCard,borderColor:p.episodeEdge,borderWidth:1,borderRadius:26,padding:14,gap:10,minWidth:0},
  episodeRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  calendarCountdownRow:{flexDirection:'row',alignItems:'center',gap:10},calendarMain:{flex:1,minWidth:0,gap:10},

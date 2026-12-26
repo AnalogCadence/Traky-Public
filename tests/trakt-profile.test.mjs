@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readProfileDetails} from '../src/trakt-profile.mjs';
+import {profileDisplayEnabled,readProfileDetails} from '../src/trakt-profile.mjs';
 import {makeTraktSession} from '../src/trakt-session.mjs';
 
 test('reads bio and photo from the authenticated Trakt profile response',async()=>{
@@ -21,4 +21,12 @@ test('missing profile data is safe and unsafe avatar URLs are ignored',()=>{
 
 test('does not show the username if a real name has not been set',()=>{
  assert.equal(readProfileDetails({name:'  ',username:'watchfan'}).name,'');
+});
+
+test('profile photo and bio are enabled by default while stored opt-outs are respected',()=>{
+ assert.equal(profileDisplayEnabled(null),true);
+ assert.equal(profileDisplayEnabled(undefined),true);
+ assert.equal(profileDisplayEnabled('on'),true);
+ assert.equal(profileDisplayEnabled('off'),false);
+ assert.equal(profileDisplayEnabled('invalid'),false);
 });
