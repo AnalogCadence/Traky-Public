@@ -9,6 +9,9 @@ export function combineWatches(...lists){
  for(const list of lists)for(const row of list||[])if(row?.id!=null&&!out.has(row.id))out.set(row.id,row);
  return [...out.values()].sort((a,b)=>(b.watchedAt||b.day||'').localeCompare(a.watchedAt||a.day||''));
 }
+export function recentMediaWatches(kind,limit,...lists){
+ return combineWatches(...lists).filter(row=>row?.item?.kind===kind&&(kind==='show'?row.episode&&Number.isInteger(row.episode.season)&&Number.isInteger(row.episode.number):!row.episode)).slice(0,Math.max(0,limit));
+}
 export function addHistoryPage(archive,rows,normalized){
  if(!Array.isArray(rows))throw new Error('Trakt returned an invalid history page.');
  return {...archive,log:combineWatches(archive.log,normalized),page:archive.page+1,complete:rows.length===0};
