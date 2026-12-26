@@ -9,6 +9,7 @@ import TabShell from './src/TabShell';
 import {exactWatchEventId} from './src/watch-undo.mjs';
 import {startupContentReady,queuePresentation} from './src/startup.mjs';
 import {clearEpisodeAlerts,useEpisodeAlerts} from './src/TrakyEpisodeAlerts';
+import {useAnnouncements} from './src/TrakyAnnouncements';
 import DetailMenu from './src/DetailMenu';
 import {menuLabel} from './src/menu-style.mjs';
 import {detailMenuGroups} from './src/detail-menu.mjs';
@@ -500,6 +501,7 @@ function TrakyApp(){
   myReleases.rows.filter(({item})=>showVisible(scopedShowPreferences??[],item,'tracking')):null,
  [ready,traktSession,myReleases.session,myReleases.loading,myReleases.error,myReleases.rows,scopedShowPreferences]);
  const episodeAlerts=useEpisodeAlerts(alertRows,Boolean(traktSession),setNotice);
+ const announcements=useAnnouncements(setNotice);
  useEffect(()=>{setAlertCalendar(episodeAlerts.enabled);},[episodeAlerts.enabled]);
  const updateShowPreference=(item,status)=>{
   change({type:'showPreference',item,status});
@@ -1011,6 +1013,11 @@ function TrakyApp(){
     <View style={s.settingsCard}>
      <SettingsRow icon="bell" label="NEW EPISODE ALERTS" description={traktSession?'At scheduled airtime':'Connect Trakt to enable alerts'} trailing={<Switch accessibilityLabel="New episode alerts" value={episodeAlerts.enabled} onValueChange={episodeAlerts.change} disabled={!episodeAlerts.ready||(!traktSession&&!episodeAlerts.enabled)} trackColor={{false:p.switchOff,true:accent}} ios_backgroundColor={p.switchOff}/>}/>
      {episodeAlerts.blocked&&<Btn text="Open device settings" style={s.settingsConnect} onPress={episodeAlerts.openSettings}/>}
+     {announcements.available&&<>
+      <SettingsRow divider icon="bell" label="TRAKY ANNOUNCEMENTS" description={announcements.pending?(announcements.enabled?'Enabling when connected…':'Disabling when connected…'):'App updates and service announcements'} trailing={<Switch accessibilityLabel="Traky announcements" value={announcements.enabled} onValueChange={announcements.change} disabled={!announcements.ready} trackColor={{false:p.switchOff,true:accent}} ios_backgroundColor={p.switchOff}/>}/>
+      {announcements.failed&&<Btn text="Retry announcements" style={s.settingsConnect} onPress={announcements.retry}/>}
+      {(announcements.blocked||announcements.pending&&!announcements.enabled)&&<Btn text="Notification settings" style={s.settingsConnect} onPress={announcements.openSettings}/>}
+     </>}
     </View>
     <Meta>Open Traky regularly to keep the alert schedule current.</Meta>
    </SettingsSection>}

@@ -5,3 +5,6 @@ dist/
 !.env.example
 *.ipa
 *.apk
+
+# Local Firebase client configuration, supplied via CI secret
+/google-services.json

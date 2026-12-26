@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - app.json
+      - app.config.js
+      - plugins/**
+      - .github/workflows/android-ci.yml
       - App.js
       - src/**
       - assets/**
@@ -33,6 +36,14 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: npm ci --no-audit --no-fund
+      - name: Restore Android Firebase client configuration
+        env:
+          TRAKY_FIREBASE_ANDROID_CONFIG: ${{ secrets.TRAKY_FIREBASE_ANDROID_CONFIG }}
+        run: |
+          set -euo pipefail
+          test -n "$TRAKY_FIREBASE_ANDROID_CONFIG"
+          printf '%s' "$TRAKY_FIREBASE_ANDROID_CONFIG" | base64 --decode > google-services.json
+          node -e 'const c=require("./google-services.json"); if(!c.client.some(x=>x.client_info.android_client_info.package_name==="app.cueboard.preview"&&x.api_key.length)) process.exit(1)'
       - run: npm test
       - run: npx --no-install expo prebuild --platform android --no-install
       - name: Compile candidate APK without production signing

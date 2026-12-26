@@ -1,6 +1,6 @@
 # Traky
 
-Traky is an independent TV tracker for Android. Find series, see upcoming episodes, and log what you've watched. It does not stream video or include public reviews. TV metadata and artwork are provided by TVmaze and Trakt where available; Traky uses Trakt but is not endorsed or certified by Trakt.
+Traky is an independent TV and movie tracker for Android. Find shows and films, see upcoming releases, and log what you've watched. It does not stream video or include public reviews. TV metadata and artwork are provided by TVmaze and Trakt where available; Traky uses Trakt but is not endorsed or certified by Trakt.
 
 ## Download
 
@@ -15,6 +15,12 @@ Use Node 22+ and Expo SDK 56. Run `npm ci`, then `npm start`. Use `npm test` for
 Connect from Profile → Settings. Traky uses system browser authentication, PKCE and secure device token storage. It does not ask for a Trakt password or client secret. Two-way sync applies to new matched-title actions while connected; older local activity and private notes are not uploaded.
 
 Android uses its registered HTTPS App Link and public OAuth client ID. Retaining the current production signing certificate is required for verified links and in-place updates. The optional web preview uses its own authorized origin.
+
+## Notifications
+
+In Profile → Settings → Notifications, enable Traky Announcements to opt into developer messages; new episode alerts are a separate preference. Announcements are delivered through Firebase Cloud Messaging on supported Android devices. No analytics SDK or server credentials are included, and no Trakt data, watch history, or user account IDs are uploaded to Firebase. FCM processes the device registration identifier needed to route messages. The Firebase client configuration identifies this public Android app and cannot send messages. Keep the local `google-services.json` file out of Git; the Android compile workflow restores it from an encrypted GitHub Actions secret.
+
+For authorized developers, use Firebase Console → Messaging → Create campaign → Firebase Notification messages. Select **Topic**, enter `traky-announcements`, and set the Android notification channel to `traky-announcements` (or the custom data field `channelId` with that value). Do not target All users; topic targeting respects completed opt-outs. Disabling announcements may require a connection to finish unsubscribing; Android notification settings can silence the channel immediately. Use a test device before sending announcements.
 
 ## Builds and releases
 

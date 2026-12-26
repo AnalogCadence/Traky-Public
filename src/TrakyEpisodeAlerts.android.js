@@ -3,6 +3,8 @@ import {AppState,Linking} from 'react-native';
 import Storage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import {planEpisodeAlerts} from './episode-alerts.mjs';
+import {currentAnnouncementPreference} from './TrakyAnnouncements';
+import {shouldPresentNotification} from './announcement-alerts.mjs';
 
 const key = 'traky.episodeAlerts';
 let queue = Promise.resolve();
@@ -16,7 +18,10 @@ const channelId='episode-alerts';
 const setupChannel=()=>Notifications.setNotificationChannelAsync(channelId,{name:'New episode alerts',importance:Notifications.AndroidImportance.DEFAULT,sound:'default'});
 
 Notifications.setNotificationHandler({
- handleNotification: async () => ({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false}),
+ handleNotification: async notification => {
+  const show=shouldPresentNotification(notification,currentAnnouncementPreference());
+  return {shouldShowBanner:show,shouldShowList:show,shouldPlaySound:show,shouldSetBadge:false};
+ },
 });
 
 async function applySchedule(rows, stale = () => false) {
