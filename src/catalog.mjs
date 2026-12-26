@@ -22,8 +22,8 @@ export const featured=[
 function plain(s){return String(s||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim()}
 export const trId=process.env.EXPO_PUBLIC_TRAKT_CLIENT_ID || previewClientId;
 export const palette=[['#5f8272','#32434e'],['#b56f55','#473636'],['#6b7899','#242c41'],['#a59465','#494232']];
-async function request(url,{signal,headers}={}) {
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6500);
+async function request(url,{signal,headers,timeoutMs=12000}={}) {
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
  const cancel=()=>controller.abort();
  if(signal?.aborted) controller.abort(); else signal?.addEventListener('abort',cancel,{once:true});
  try { const res=await fetch(url,{signal:controller.signal,headers});if(!res.ok)throw new Error(`HTTP ${res.status}`);return await res.json();}
@@ -38,7 +38,7 @@ export function matchLocal(q,items=featured) { const term=folded(q.trim());retur
 export function merge(items) {const keys=new Set();return items.filter(x=>{const key=`${x.kind}|${folded(x.title)}|${x.year}`;if(keys.has(key))return false;keys.add(key);return true;});}
 export async function searchRemote(q,signal,{seriesOnly=false}={}) {
  const p=[tv('/search/shows?q='+encodeURIComponent(q),signal).then(d=>d.filter(x=>x.show?.id).map(x=>toShow(x.show)))];
- if(trId)p.push(trakt('/search/'+(seriesOnly?'show':'movie,show')+'?query='+encodeURIComponent(q)+'&limit=12&extended=full',signal).then(d=>d.flatMap(x=>x.movie?[toTrakt(x.movie,'movie')]:x.show?[toTrakt(x.show,'show')]:[])));
+ if(trId)p.push(trakt('/search/'+(seriesOnly?'show':'movie,show')+'?query='+encodeURIComponent(q)+'&limit=18&extended=full,images',signal).then(d=>d.flatMap(x=>x.movie?[toTrakt(x.movie,'movie')]:x.show?[toTrakt(x.show,'show')]:[])));
  const results=await Promise.allSettled(p);
  return {items:merge(results.flatMap(r=>r.status==='fulfilled'?r.value:[])),offline:results.every(r=>r.status==='rejected')};
 }
@@ -48,7 +48,7 @@ export async function enrich(signal) {
 }
 export async function trending(kind,signal) {
  const type=kind==='movie'?'movies':'shows';
- const rows=await trakt(`/${type}/trending?limit=12&extended=full`,signal);
+ const rows=await trakt(`/${type}/trending?limit=18&extended=full,images`,signal);
  return rows.flatMap(row=>row[kind]?.ids?.trakt?[toTrakt(row[kind],kind)]:[]);
 }
 export async function genreSeries(label,signal){
@@ -86,8 +86,8 @@ export async function fetchEpisodes(item,signal) {
  return item.starter??[];
 }
 export async function fetchMovieDetails(item,signal){
- if(item.ids?.trakt)return toTrakt(await trakt('/movies/'+item.ids.trakt+'?extended=full',signal),'movie');
- const rows=await trakt('/search/movie?query='+encodeURIComponent(item.title)+'&limit=20&extended=full',signal);
+ if(item.ids?.trakt)return toTrakt(await trakt('/movies/'+item.ids.trakt+'?extended=full,images',signal),'movie');
+ const rows=await trakt('/search/movie?query='+encodeURIComponent(item.title)+'&limit=20&extended=full,images',signal);
  const exact=rows.map(r=>r.movie).filter(m=>m?.ids?.trakt&&folded(m.title)===folded(item.title)&&Number(m.year)===Number(item.year));
  return exact.length===1?toTrakt(exact[0],'movie'):null;
 }
@@ -143,7 +143,7 @@ export function traktArtwork(item,episode){
   const collection=item.kind==='movie'?'movies':'shows';
   let id=item.ids?.trakt;
   if(!id&&item.kind==='movie'&&item.year){
-   const rows=await trakt('/search/movie?query='+encodeURIComponent(item.title)+'&limit=20&extended=full');
+   const rows=await trakt('/search/movie?query='+encodeURIComponent(item.title)+'&limit=20&extended=full,images');
    const exact=rows.map(x=>x.movie).filter(x=>x&&folded(x.title)===folded(item.title)&&Number(x.year)===Number(item.year));
    if(exact.length!==1)return '';
    return artworkUrl(exact[0].images);
@@ -154,7 +154,7 @@ export function traktArtwork(item,episode){
    const e=await trakt(path+`/seasons/${episode.season}/episodes/${episode.number}?extended=full`);
    const still=artworkUrl(e.images,['screenshot','thumb','fanart']);if(still)return still;
   }
-  const m=await trakt(path+'?extended=full');
+  const m=await trakt(path+'?extended=full,images');
   return artworkUrl(m.images);
  });
 }

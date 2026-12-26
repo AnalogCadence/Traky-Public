@@ -5,7 +5,7 @@ export const isMovie=item=>item?.kind==='movie';
 export const isTrackable=item=>item?.kind==='show'||isMovie(item);
 export const movieCaption=item=>[item.year,Number.isFinite(item.runtime)&&item.runtime>0?Math.floor(item.runtime/60)+'h '+item.runtime%60+'m':'Movie'].filter(Boolean).join(' · ');
 export function movieCalendarPath(scope,now=new Date(),days=30){
- return '/calendars/'+(scope==='all'?'all':'my')+'/movies/'+now.toISOString().slice(0,10)+'/'+days+'?extended=full';
+ return '/calendars/'+(scope==='all'?'all':'my')+'/movies/'+now.toISOString().slice(0,10)+'/'+days+'?extended=full,images';
 }
 export function readMovieCalendar(rows,now=new Date()){
  if(!Array.isArray(rows))throw new Error('Invalid movie calendar response.');

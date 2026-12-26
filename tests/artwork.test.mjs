@@ -22,3 +22,9 @@ test('downloads Trakt artwork once without credentials and caches it for renderi
  const invalid=await cachedArtwork('https://'+host+'bad.webp',{fetcher:async()=>new Response('<html>',{headers:{'Content-Type':'text/html'}}),caches});
  assert.equal(invalid,null);assert.equal(items.size,1);
 });
+test('recognizes current Trakt media CDN artwork, only known media paths',()=>{
+ const poster='media.trakt.tv/movies/1193890/medium/poster.webp';
+ assert.equal(artworkUrl({poster:[poster]}),'https://'+poster);
+ assert.equal(mediaUrl('https://media.trakt.tv/shows/42/thumb/fanart.webp'),'https://media.trakt.tv/shows/42/thumb/fanart.webp');
+ for(const x of ['https://media.trakt.tv.evil.test/movies/1/medium/poster.webp','https://media.trakt.tv/private/token','https://media.trakt.tv/movies/1/medium/poster.svg','https://media.trakt.tv/movies/foo/medium/poster.webp','https://evil.test/movies/1193890/medium/poster.webp'])assert.equal(mediaUrl(x),'');
+});

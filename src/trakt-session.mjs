@@ -15,7 +15,7 @@ export function makeTraktSession(request) {
   userStats:()=>endpoint('/users/me/stats'),
   viewingHistory:(page,startAt,endAt)=>endpoint('/sync/history/episodes?'+new URLSearchParams({page:String(page),limit:'100',start_at:startAt,end_at:endAt,extended:'full'})),
   viewingShows:page=>endpoint('/sync/watched/shows?'+new URLSearchParams({page:String(page),limit:'100'})),
-  watchlist:()=>endpoint('/sync/watchlist?extended=full'),
+  watchlist:()=>endpoint('/sync/watchlist?extended=full,images'),
   hiddenProgressShows:async()=>{
    const ids=new Set();
    for(let page=1;;page++){
@@ -31,7 +31,7 @@ export function makeTraktSession(request) {
   showProgress:id=>endpoint('/shows/'+encodeURIComponent(id)+'/progress/watched?hidden=false&specials=false'),
   calendar:(now)=>endpoint(calendarPath('my',now)),
   movieCalendar:(now)=>endpoint(movieCalendarPath('my',now)),
-  movieDetails:id=>endpoint('/movies/'+encodeURIComponent(id)+'?extended=full'),
+  movieDetails:id=>endpoint('/movies/'+encodeURIComponent(id)+'?extended=full,images'),
   movieHistoryAt:(startAt,endAt)=>endpoint('/sync/history/movies?'+new URLSearchParams({page:'1',limit:'100',start_at:startAt,end_at:endAt,extended:'full'})),
   watchedShows:()=>endpoint('/sync/watched/shows'),
   watchedMovies:()=>endpoint('/sync/watched/movies'),
@@ -40,8 +40,8 @@ export function makeTraktSession(request) {
   episode:(show,season,number)=>endpoint(`/shows/${show}/seasons/${season}/episodes/${number}`),
   season:(show,number)=>endpoint(`/shows/${show}/seasons?extended=full`).then(a=>a.find(s=>s.number===number)),
   removeWatch:id=>endpoint('/sync/history/remove',{ids:[id]}),
-  history:(page=1,through)=>endpoint(historyPath(page,through)+'&extended=full'),
-  recentMovieHistory:(through)=>endpoint('/sync/history/movies?'+new URLSearchParams({limit:'20',page:'1',end_at:through,extended:'full'})),
+  history:(page=1,through)=>endpoint(historyPath(page,through)+'&extended=full,images'),
+  recentMovieHistory:(through)=>endpoint('/sync/history/movies?'+new URLSearchParams({limit:'20',page:'1',end_at:through,extended:'full,images'})),
   episodeHistory:(page=1,through)=>endpoint(historyPath(page,through,'episodes')),
   ratings:()=>endpoint('/sync/ratings'),
   lists:()=>endpoint('/users/me/lists'),

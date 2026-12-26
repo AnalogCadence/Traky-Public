@@ -6,6 +6,8 @@ export function mediaUrl(value){
   if(u.protocol!=='https:'||u.username||u.password||u.port)return '';
   if(recognized.has(u.hostname))return u.href;
   if(/^(walter|walter-r2|images)\.trakt\.tv$/.test(u.hostname)&&u.pathname.startsWith('/images/'))return u.href;
+  // Current Trakt API returns media.trakt.tv/movies/{id}/{size}/poster.webp etc.
+  if(u.hostname==='media.trakt.tv'&&/^\/(movies|shows|seasons|episodes|people)\/\d+\/(thumb|medium|full|large|small|original)\/[a-z][a-z0-9_-]*\.(webp|png|jpe?g)$/i.test(u.pathname))return u.href;
  }catch{}
  return '';
 }

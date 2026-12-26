@@ -4,6 +4,7 @@ import {Alert,AppState,Appearance,Image,Keyboard,Linking,Modal,Platform,Pressabl
 import {SafeAreaProvider,SafeAreaView as PlatformInsets,initialWindowMetrics} from 'react-native-safe-area-context';
 import Storage from '@react-native-async-storage/async-storage';
 import {LinearGradient} from 'expo-linear-gradient';
+import {Image as CachedPosterImage} from 'expo-image';
 import TabShell from './src/TabShell';
 import {exactWatchEventId} from './src/watch-undo.mjs';
 import {startupContentReady,queuePresentation} from './src/startup.mjs';
@@ -11,9 +12,9 @@ import {clearEpisodeAlerts,useEpisodeAlerts} from './src/TrakyEpisodeAlerts';
 import DetailMenu from './src/DetailMenu';
 import {menuLabel} from './src/menu-style.mjs';
 import {detailMenuGroups} from './src/detail-menu.mjs';
-import {exploreGenres,explorePosterColumns,minimalIosChrome,mobileTabScreens,nativeIosTabs,selectExploreGenre,tabLabel} from './src/tab-layout.mjs';
+import {explorePosterColumns,minimalIosChrome,mobileTabScreens,nativeIosTabs,tabLabel} from './src/tab-layout.mjs';
 import {makeState,newId,reduce,sanitizeState,today,validDay,epKey,progress} from './src/model.mjs';
-import {featured,enrich,matchLocal,searchRemote,merge,fetchEpisodes,fetchCast,fetchMovieDetails,trending,trakt,trId,folded,genreSeries,tvmazeArtwork,traktArtwork} from './src/catalog.mjs';
+import {featured,enrich,matchLocal,searchRemote,merge,fetchEpisodes,fetchCast,fetchMovieDetails,trending,trakt,trId,folded,tvmazeArtwork,traktArtwork} from './src/catalog.mjs';
 import {authorize,enabled,openSession,fromTrakt,redirectUri} from './src/trakt-web.mjs';
 import {supportsDeviceTrakt,restoreDeviceTrakt,connectDeviceTrakt} from './src/TraktDevice';
 import {sameTitle,watchCount,watchTimestamp,parseWatched,constructSyncState,resolveTitle,resolveEpisode,assertWrite} from './src/trakt-sync.mjs';
@@ -21,7 +22,6 @@ import {addHistoryPage,combineWatches,tvWatchTotal,tvWatchMinutes,localTvWatchMi
 import {showPreference,showVisible} from './src/show-preferences.mjs';
 import {followedForUpNext,traktNextEpisode,upNextRows,traktQueue,traktUpNextRows,loadDirectUpNext} from './src/up-next.mjs';
 import {mediaUrl,traktImageUrl,cachedArtwork} from './src/artwork.mjs';
-import {genreMatches} from './src/genres.mjs';
 import {calendarPath,calendarWatchProgress,readCalendar,displayRelease,episodeAirLabel,groupCalendarEpisodes,personalDays,globalDays} from './src/calendar.mjs';
 import {tabletLayout} from './src/tablet-layout.mjs';
 import {profileDisplayKey,profileDisplayEnabled,readProfileDetails} from './src/trakt-profile.mjs';
@@ -99,11 +99,10 @@ function Poster({media,style,art,banner=false,episode}){
    const candidate=async url=>{
     if(!url||!active)return null;
     if(!traktImageUrl(url))return url;
-    if(Platform.OS!=='web'&&!isMovie(media))return null;
-    if(Platform.OS==='web'&&!globalThis.URL?.createObjectURL)return null;
+    if(Platform.OS!=='web')return isMovie(media)?url:null;
+    if(!globalThis.URL?.createObjectURL)return null;
     const blob=await cachedArtwork(url);
     if(!active||!blob)return null;
-    if(Platform.OS!=='web')return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(typeof reader.result==='string'?reader.result:null);reader.onerror=()=>resolve(null);reader.readAsDataURL(blob);});
     objectUrl=globalThis.URL.createObjectURL(blob);return objectUrl;
    };
    const start=fallback?null:await candidate(initial);
@@ -124,7 +123,7 @@ function Poster({media,style,art,banner=false,episode}){
   <LinearGradient colors={neutralPosterColors} start={{x:0,y:0}} end={{x:1,y:1}} style={StyleSheet.absoluteFill}/>
   <View style={[s.artRing,banner&&{right:'14%'}]}/><View style={s.artSlash}/>
   <Txt numberOfLines={banner?1:2} style={[s.artTitle,(banner||media.title.length>10)&&{fontSize:14}]}>{media.title}</Txt>
-  {!!source&&!failed&&<Image source={{uri:source}} resizeMode="cover" onError={()=>{setFailed(true);setFallback(true);}} style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]} accessibilityIgnoresInvertColors/>}
+  {!!source&&!failed&&(Platform.OS!=='web'&&isMovie(media)?<CachedPosterImage source={{uri:source}} cachePolicy="disk" contentFit="cover" onError={()=>{setFailed(true);setFallback(true);}} style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]} accessibilityIgnoresInvertColors/>:<Image source={{uri:source}} resizeMode="cover" onError={()=>{setFailed(true);setFallback(true);}} style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]} accessibilityIgnoresInvertColors/>)}
  </View>;
 }
 function MediaRail({title,items,open,empty,columns=0,outlined=false,onSave,isSaved}){
@@ -345,9 +344,9 @@ function TrakyApp(){
 
  const [local,setState]=useState(makeState),[ready,setReady]=useState(false),[storageWarning,setStorageWarning]=useState(false);
  const [pulling,setPulling]=useState(false),pullLock=useRef(false),pullController=useRef(null);
- const [tab,setTab]=useState(initialTab),[query,setQuery]=useState(''),[genre,setGenre]=useState('Any genre'),[sort,setSort]=useState('Recently added'),[watchState,setWatchState]=useState('Up next');
+ const [tab,setTab]=useState(initialTab),[query,setQuery]=useState(''),[sort,setSort]=useState('Recently added'),[watchState,setWatchState]=useState('Up next');
  const searchInput=useRef(null),[searchFocused,setSearchFocused]=useState(false),[searchOpen,setSearchOpen]=useState(false);
- const [homeMedia,setHomeMedia]=useState('TV SHOWS'),[exploreMedia,setExploreMedia]=useState('TV SHOWS'),[calendarMedia,setCalendarMedia]=useState('ALL'),[searchMedia,setSearchMedia]=useState('ALL'),[movieLive,setMovieLive]=useState([]),[movieDiscoveryError,setMovieDiscoveryError]=useState(false),[movieRetry,setMovieRetry]=useState(0);
+ const [homeMedia,setHomeMedia]=useState('TV SHOWS'),[exploreMedia,setExploreMedia]=useState('TV SHOWS'),[calendarMedia,setCalendarMedia]=useState('ALL'),[searchMedia,setSearchMedia]=useState('ALL'),[movieLive,setMovieLive]=useState([]),[movieDiscoveryError,setMovieDiscoveryError]=useState(false),[movieRetry,setMovieRetry]=useState(0),[showDiscoveryError,setShowDiscoveryError]=useState(false),[showRetry,setShowRetry]=useState(0);
  const [extras,setExtras]=useState({}),[hits,setHits]=useState([]),[searchStatus,setSearchStatus]=useState(''),[live,setLive]=useState([]);
  const [episodeCache,setEpisodeCache]=useState({}),[detail,setDetail]=useState(null),[episodeStatus,setEpisodeStatus]=useState(''),[cast,setCast]=useState([]),[castVisible,setCastVisible]=useState(false),[season,setSeason]=useState(null),[episode,setEpisode]=useState(null);
  const [sheet,setSheet]=useState(initialSheet),[field,setField]=useState(''),[watchedDay,setWatchedDay]=useState(today),[review,setReview]=useState(''),[spoiler,setSpoiler]=useState(false),[reveal,setReveal]=useState(false),[notice,setNotice]=useState('');
@@ -542,13 +541,13 @@ function TrakyApp(){
  const change=action=>{if(startupReady)setState(prev=>reduce(prev,action));};
  useEffect(()=>{let mounted=true;Storage.getItem(STORAGE).then(x=>{if(mounted&&x)setState(sanitizeState(JSON.parse(x)));}).catch(()=>{if(mounted)setStorageWarning(true);}).finally(()=>{if(mounted)setReady(true);});return()=>{mounted=false;}},[]);
  useEffect(()=>{if(ready&&!storageWarning)Storage.setItem(STORAGE,JSON.stringify(local)).catch(()=>setStorageWarning(true));},[local,ready,storageWarning]);
- useEffect(()=>{const c=new AbortController();enrich(c.signal).then(x=>{if(!c.signal.aborted)setExtras(x);});if(trId)trending('show',c.signal).then(x=>{if(!c.signal.aborted)setLive(x);}).catch(()=>{});return()=>c.abort();},[]);
+ useEffect(()=>{const c=new AbortController();enrich(c.signal).then(x=>{if(!c.signal.aborted)setExtras(x);});return()=>c.abort();},[]);
  useEffect(()=>{const q=query.trim();setHits([]);if(q.length<2){setSearchStatus('');return;}
    const ac=new AbortController();setSearchStatus('Searching the catalog…');
    const t=setTimeout(()=>searchRemote(q,ac.signal,{seriesOnly:false}).then(r=>{if(!ac.signal.aborted){setHits(r.items);setSearchStatus(r.offline?'Online search unavailable. Showing local matches.':'');}}),350);
    return()=>{clearTimeout(t);ac.abort();};
  },[query]);
- useEffect(()=>()=>{pullController.current?.abort();},[tab,query,genre,sheet?.mode,calendarView,traktSession]);
+ useEffect(()=>()=>{pullController.current?.abort();},[tab,query,exploreMedia,sheet?.mode,calendarView,traktSession]);
  useEffect(()=>{const ac=new AbortController();setCast([]);setCastVisible(false);if(!detail)return;setEpisodeStatus('');
    if(detail.kind==='show'&&!episodeCache[detail.key]){
     setEpisodeStatus('Loading full episode guide…');
@@ -654,18 +653,13 @@ function TrakyApp(){
  },[tab,exploreMedia,movieRetry]);
  const catalog=useMemo(()=>featured.map(m=>extras[m.key]?{...m,...Object.fromEntries(Object.entries(extras[m.key]).filter(([,v])=>v!=null))}:m),[extras]);
  const allLocal=merge([...catalog,...Object.values(state.saved).map(x=>x.item),...state.log.map(x=>x.item),...state.lists.flatMap(x=>x.entries)]);
- const [genreFetch,setGenreFetch]=useState({genre:'',items:[],loading:false,failed:false});
- const [genreRetry,setGenreRetry]=useState(0);
  useEffect(()=>{
-   if(tab!=='Explore'||genre==='Any genre'||!trId)return;
-   const ac=new AbortController();
-   setGenreFetch({genre,items:[],loading:true,failed:false});
-   genreSeries(genre,ac.signal).then(items=>{if(!ac.signal.aborted)setGenreFetch({genre,items,loading:false,failed:false});}).catch(()=>{if(!ac.signal.aborted)setGenreFetch({genre,items:[],loading:false,failed:true});});
+   if(tab!=='Explore'||exploreMedia!=='TV SHOWS'||!trId)return;
+   const ac=new AbortController();setShowDiscoveryError(false);
+   trending('show',ac.signal).then(items=>{if(!ac.signal.aborted)setLive(items);}).catch(()=>{if(!ac.signal.aborted)setShowDiscoveryError(true);});
    return()=>ac.abort();
- },[tab,genre,genreRetry]);
- const selectedGenre=genre!=='Any genre';
- const genreFeed=selectedGenre&&genreFetch.genre===genre?genreFetch:null;
- const browse=merge([...(genreFeed?.items||[]),...live,...catalog].filter(m=>isSeries(m)&&canShow(m,'discovery')&&genreMatches(m,genre)));
+ },[tab,exploreMedia,showRetry]);
+ const browse=merge((live.length?live:catalog).filter(m=>isSeries(m)&&canShow(m,'discovery'))).slice(0,18);
  const q=query.trim();
  const searchPageActive=!!q||(iosButtons&&searchOpen);
  const profileHeader=iosButtons&&tab==='Profile'&&!searchPageActive;
@@ -688,8 +682,7 @@ function TrakyApp(){
     if(exploreMedia==='MOVIES'){const items=await trending('movie',ac.signal);if(!ac.signal.aborted){setMovieLive(items);setMovieDiscoveryError(false);}return;}
     await Promise.all([
      enrich(ac.signal).then(data=>{if(!ac.signal.aborted)setExtras(prev=>({...prev,...data}));}),
-     trId&&(selectedGenre?genreSeries(genre,ac.signal).then(items=>{if(!ac.signal.aborted)setGenreFetch({genre,items,loading:false,failed:false});}):
-      trending('show',ac.signal).then(items=>{if(!ac.signal.aborted)setLive(items);})),
+     trId&&trending('show',ac.signal).then(items=>{if(!ac.signal.aborted){setLive(items);setShowDiscoveryError(false);}}),
     ]);
    }else if(traktSession){
     if(tab==='Profile'&&showProfile)setProfileRetry(n=>n+1);
@@ -719,7 +712,7 @@ function TrakyApp(){
  const open=(m)=>{if(!isTrackable(m))return;Keyboard.dismiss();setEpisode(null);setSeason(null);setReveal(false);setSheet(null);setDetail(m);if(isMovie(m))fetchMovieDetails(m).then(info=>{if(info)setDetail(current=>current?.key===m.key?{...m,...info,key:m.key}:current);}).catch(()=>{});};
  const closeSearch=()=>{Keyboard.dismiss();setQuery('');setSearchFocused(false);setSearchOpen(false);};
  const openSearch=()=>{if(iosButtons&&!searchOpen)setSearchOpen(true);else searchInput.current?.focus();};
- const go=(n)=>{if(iosButtons)closeSearch();else{Keyboard.dismiss();setQuery('');}setGenre('Any genre');if(n==='Watchlist'&&tab!==n)setWatchState('Up next');setTab(n);};
+ const go=(n)=>{if(iosButtons)closeSearch();else{Keyboard.dismiss();setQuery('');}if(n==='Watchlist'&&tab!==n)setWatchState('Up next');setTab(n);};
  const cloudSaved=m=>Object.values(remote?.saved||{}).find(x=>sameTitle(x.item,m));
  const localSaved=m=>Object.values(local.saved).find(x=>sameTitle(x.item,m));
  const isSaved=m=>Boolean(cloudSaved(m)||localSaved(m));
@@ -994,10 +987,9 @@ function TrakyApp(){
   if(iosButtons&&searchOpen)return <Empty title="Search TV & movies" copy="Type a title to get started."/>;
   if(tab==='Explore')return <>{!iosButtons&&<Head>EXPLORE</Head>}
     <MediaSegment selected={exploreMedia} onSelect={setExploreMedia}/>
-    {exploreMedia==='MOVIES'?<><MediaRail outlined title={movieLive.length?'Trending Movies':'Discover Movies'} items={merge([...movieLive,...catalog.filter(isMovie)]).slice(0,12)} open={open} onSave={save} isSaved={isSaved} columns={explorePosterColumns(Platform.OS,posterColumns)}/>{movieDiscoveryError&&<Btn text="Retry movies" onPress={()=>setMovieRetry(n=>n+1)}/>}</>:<>
-    <Choices outlined values={exploreGenres(Platform.OS)} active={genre} set={requested=>setGenre(current=>selectExploreGenre(Platform.OS,current,requested))}/>
-    <MediaRail outlined title={selectedGenre?`${genre} shows`:live.length?'Trending Shows':'Discover this week'} items={browse.slice(0,selectedGenre?24:9)} open={open} columns={explorePosterColumns(Platform.OS,posterColumns)} empty={genreFeed?.loading?'Loading shows in this genre…':genreFeed?.failed?'Couldn’t load this genre. Try again.':selectedGenre?'No matching shows found. Try another genre.':undefined}/>
-    {selectedGenre&&genreFeed?.failed&&!browse.length&&<Btn text="Retry genre" style={s.outlinedTile} onPress={()=>setGenreRetry(n=>n+1)}/> }</>}
+    {exploreMedia==='MOVIES'?<><MediaRail outlined title={movieLive.length?'Trending Movies':'Discover Movies'} items={merge(movieLive.length?movieLive:catalog.filter(isMovie)).slice(0,18)} open={open} onSave={save} isSaved={isSaved} columns={explorePosterColumns(Platform.OS,posterColumns)}/>{movieDiscoveryError&&<Btn text="Retry movies" onPress={()=>setMovieRetry(n=>n+1)}/>}</>:<>
+    <MediaRail outlined title={live.length?'Trending Shows':'Discover Shows'} items={browse} open={open} columns={explorePosterColumns(Platform.OS,posterColumns)}/>
+    {showDiscoveryError&&<Btn text="Retry shows" style={s.outlinedTile} onPress={()=>setShowRetry(n=>n+1)}/>}</>}
     </>;
   if(calendarTab)return renderCalendar(false);
   if(tab==='Watchlist')return <><View style={s.space}><Head>WATCHLIST</Head><Btn text={sort==='Title A–Z'?'A–Z':'↕  Sort'} label="Change watchlist sorting" onPress={()=>setSort(sort==='Title A–Z'?'Recently added':'Title A–Z')}/></View>
