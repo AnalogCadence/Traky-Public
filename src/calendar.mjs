@@ -86,11 +86,11 @@ export function groupCalendarEpisodes(rows,now=new Date(),limit=Infinity){
  const timeFormat=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
  const upcoming=rows.flatMap(row=>{
   const hasTime=Number.isFinite(row.at)&&row.at>0;
-  const countdown=airCountdown(hasTime?row.at:undefined,row.episode?.airdate,now);
+  const countdown=airCountdown(hasTime?row.at:undefined,row.episode?.airdate??row.releaseDate,now);
   if(!countdown)return [];
-  const day=hasTime?new Date(row.at):new Date(row.episode.airdate+'T12:00:00');
+  const day=hasTime?new Date(row.at):new Date((row.episode?.airdate??row.releaseDate)+'T12:00:00');
   const date=dateFormat.format(day);
-  const airtime=hasTime?timeFormat.format(day):'TIME TBA';
+  const airtime=hasTime?timeFormat.format(day):row.item?.kind==='movie'?null:'TIME TBA';
   const inMonth=day.getFullYear()===now.getFullYear()&&day.getMonth()===now.getMonth();
   const index=!inMonth?2:countdown.days<=endOfWeek?0:1;
   return [{...row,releaseAt:hasTime?row.at:undefined,date,airtime,countdown,index,

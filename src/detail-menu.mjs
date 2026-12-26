@@ -1,4 +1,4 @@
-export function detailMenuGroups({episode,notReleased,saved,rating,preference,hasSeason,castVisible,hasSource}={}){
+export function detailMenuGroups({episode,notReleased,saved,rating,preference,hasSeason,castVisible,hasSource,movie=false}={}){
  const action=(id,label,icon)=>({id,label,icon});
  const groups=[
   episode?(notReleased?[]:[
@@ -19,7 +19,7 @@ export function detailMenuGroups({episode,notReleased,saved,rating,preference,ha
    action('cast',castVisible?'Hide cast':'Show cast','person.2'),
    ...(hasSource?[action('source','View source','link')]:[]),
   ],
-  episode?[]:[
+  episode||movie?[]:[
    action('drop',preference==='dropped'?'Resume show':'Drop show',preference==='dropped'?'arrow.uturn.backward':'pause.circle'),
    action('hide',preference==='hidden'?'Unhide show':'Hide show',preference==='hidden'?'eye':'eye.slash'),
   ],

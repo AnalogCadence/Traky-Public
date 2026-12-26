@@ -32,7 +32,7 @@ async function request(url,{signal,headers}={}) {
 const tv=(path,signal)=>request('https://api.tvmaze.com'+path,{signal});
 export const trakt=(path,signal)=>{if(!trId)throw new Error('Trakt client ID not configured');return request('https://api.trakt.tv'+path,{signal,headers:{'trakt-api-key':trId,'trakt-api-version':'2',Accept:'application/json'}})};
 const toShow=m=>({key:`tv:${m.id}`,id:m.id,kind:'show',title:m.name,year:Number(m.premiered?.slice(0,4))||null,genre:m.genres?.[0],genres:m.genres??[],service:m.webChannel?.name??m.network?.name,summary:plain(m.summary),poster:m.image?.medium,colors:palette[m.id%palette.length],url:m.url,imdb:m.externals?.imdb});
-const toTrakt=(m,kind)=>({key:`trakt:${kind}:${m.ids.trakt}`,kind,title:m.title,year:m.year,ids:m.ids,poster:artworkUrl(m.images),summary:plain(m.overview),genre:m.genres?.[0],genres:m.genres??[],colors:palette[m.ids.trakt%palette.length],url:`https://trakt.tv/${kind==='movie'?'movies':'shows'}/${m.ids.slug||m.ids.trakt}`});
+const toTrakt=(m,kind)=>({key:`trakt:${kind}:${m.ids.trakt}`,kind,title:m.title,year:m.year,ids:m.ids,runtime:m.runtime,released:m.released,poster:artworkUrl(m.images),summary:plain(m.overview),genre:m.genres?.[0],genres:m.genres??[],colors:palette[m.ids.trakt%palette.length],url:`https://trakt.tv/${kind==='movie'?'movies':'shows'}/${m.ids.slug||m.ids.trakt}`});
 export const folded=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function matchLocal(q,items=featured) { const term=folded(q.trim());return items.filter(x=>folded(x.title).includes(term));}
 export function merge(items) {const keys=new Set();return items.filter(x=>{const key=`${x.kind}|${folded(x.title)}|${x.year}`;if(keys.has(key))return false;keys.add(key);return true;});}
@@ -49,7 +49,7 @@ export async function enrich(signal) {
 export async function trending(kind,signal) {
  const type=kind==='movie'?'movies':'shows';
  const rows=await trakt(`/${type}/trending?limit=12&extended=full`,signal);
- return rows.map(row=>toTrakt(row[kind],kind));
+ return rows.flatMap(row=>row[kind]?.ids?.trakt?[toTrakt(row[kind],kind)]:[]);
 }
 export async function genreSeries(label,signal){
  const slug=genreSlug(label);
@@ -84,6 +84,12 @@ export async function fetchEpisodes(item,signal) {
   return all;
  }
  return item.starter??[];
+}
+export async function fetchMovieDetails(item,signal){
+ if(item.ids?.trakt)return toTrakt(await trakt('/movies/'+item.ids.trakt+'?extended=full',signal),'movie');
+ const rows=await trakt('/search/movie?query='+encodeURIComponent(item.title)+'&limit=20&extended=full',signal);
+ const exact=rows.map(r=>r.movie).filter(m=>m?.ids?.trakt&&folded(m.title)===folded(item.title)&&Number(m.year)===Number(item.year));
+ return exact.length===1?toTrakt(exact[0],'movie'):null;
 }
 export async function fetchCast(item,signal) {
  if(item.id) return (await tv(`/shows/${item.id}/cast`,signal)).slice(0,12).map(x=>({name:x.person?.name,role:x.character?.name,photo:x.person?.image?.medium,url:x.person?.url}));

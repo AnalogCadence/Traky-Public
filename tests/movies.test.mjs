@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {movieCalendarPath,readMovieCalendar,movieWatchlist,movieTotals,movieCaption} from '../src/movies.mjs';
+import {groupCalendarEpisodes} from '../src/calendar.mjs';
+import {makeTraktSession} from '../src/trakt-session.mjs';
+import {fromTrakt} from '../src/trakt-web.mjs';
+import {constructSyncState,parseWatched,watchCount} from '../src/trakt-sync.mjs';
+import {makeState,reduce} from '../src/model.mjs';
+import {exactWatchEventId} from '../src/watch-undo.mjs';
+import {detailMenuGroups} from '../src/detail-menu.mjs';
+const movie={title:'Example',year:2026,ids:{trakt:55},runtime:120,released:'2026-12-26'};
+const item={...movie,key:'trakt:movie:55',kind:'movie'};
+test('movie and show calendar entries share groups, without fake movie airtimes',()=>{
+ const now=new Date(2026,11,23,12);
+ const rows=readMovieCalendar([{movie,released:'2026-12-26'},{movie,released:'2026-12-26'},{movie:{...movie,ids:{trakt:56}},released:'2026-12-20'}],now);
+ assert.equal(rows.length,1);
+ const {groups,total}=groupCalendarEpisodes([...rows,{key:'show:55',item:{title:'TV',kind:'show'},episode:{airdate:'2026-12-25'}}],now);
+ assert.equal(total,2);assert.equal(groups[0].label,'THIS WEEK');assert.equal(groups[0].rows[1].airtime,null);assert.equal(groups[0].rows[1].countdown.days,3);
+ assert.match(movieCalendarPath('my',now),/\/calendars\/my\/movies\//);
+});
+test('movie Trakt watchlist, history, ratings and exact undo target are distinct from episodes',async()=>{
+ const calls=[]; const session=makeTraktSession(async(path,options)=>{calls.push([path,options.body]);return {}});
+ await session.log(item,null,'2026-12-26T12:00:00Z');await session.addWatchlist(item);await session.removeWatchlist(item);await session.movieCalendar(new Date('2026-12-26T00:00:00Z'));
+ assert.deepEqual(calls[0],['/sync/history',{movies:[{ids:{trakt:55},watched_at:'2026-12-26T12:00:00Z'}]}]);
+ assert.deepEqual(calls[1],['/sync/watchlist',{movies:[{ids:{trakt:55}}]}]);
+ assert.deepEqual(calls[2],['/sync/watchlist/remove',{movies:[{ids:{trakt:55}}]}]);
+ assert.match(calls[3][0],/\/my\/movies\/2026-12-26\/30/);
+ const at='2026-12-26T12:00:00Z', history=[{type:'movie',movie,id:7,watched_at:at}];
+ const remote=fromTrakt({watchlist:[{type:'movie',movie}],history,ratings:[{type:'movie',movie,rating:8}]});
+ assert.equal(remote.log[0].episode,null);assert.equal(remote.log[0].item.runtime,120);
+ assert.equal(remote.ratings[item.key],8);assert.equal(exactWatchEventId(history,55,at,'movie'),7);assert.equal(exactWatchEventId(history,55,at),null);
+ const state=constructSyncState(makeState(),{...remote,watched:parseWatched([{movie,plays:2}],'movie')});
+ assert.equal(watchCount(state,item),2);
+});
+test('local movie tracking survives watchlist changes; runtime and total correct',()=>{
+ let state=reduce(makeState(),{type:'save',item,at:'2026-12-26T00:00:00Z'});
+ assert.deepEqual(movieWatchlist(state.saved,state.log),[item]);
+ state=reduce(state,{type:'log',item,date:'2026-12-26',id:'m1'});
+ assert.deepEqual(movieWatchlist(state.saved,state.log),[]);
+ assert.deepEqual(movieTotals(null,state.log),{plays:1,minutes:120});
+ assert.deepEqual(movieTotals({movies:{plays:23,minutes:3000}}),{plays:23,minutes:3000});
+ assert.equal(movieCaption(item),'2026 · 2h 0m');
+ assert.ok(!detailMenuGroups({movie:true}).flat().some(a=>a.id==='hide'||a.id==='drop'));
+});

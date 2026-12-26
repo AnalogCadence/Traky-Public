@@ -13,7 +13,7 @@ import {menuLabel} from './src/menu-style.mjs';
 import {detailMenuGroups} from './src/detail-menu.mjs';
 import {exploreGenres,explorePosterColumns,minimalIosChrome,mobileTabScreens,nativeIosTabs,selectExploreGenre,tabLabel} from './src/tab-layout.mjs';
 import {makeState,newId,reduce,sanitizeState,today,validDay,epKey,progress} from './src/model.mjs';
-import {featured,enrich,matchLocal,searchRemote,merge,fetchEpisodes,fetchCast,trending,trakt,trId,folded,genreSeries,tvmazeArtwork,traktArtwork} from './src/catalog.mjs';
+import {featured,enrich,matchLocal,searchRemote,merge,fetchEpisodes,fetchCast,fetchMovieDetails,trending,trakt,trId,folded,genreSeries,tvmazeArtwork,traktArtwork} from './src/catalog.mjs';
 import {authorize,enabled,openSession,fromTrakt,redirectUri} from './src/trakt-web.mjs';
 import {supportsDeviceTrakt,restoreDeviceTrakt,connectDeviceTrakt} from './src/TraktDevice';
 import {sameTitle,watchCount,watchTimestamp,parseWatched,constructSyncState,resolveTitle,resolveEpisode,assertWrite} from './src/trakt-sync.mjs';
@@ -26,6 +26,7 @@ import {calendarPath,calendarWatchProgress,readCalendar,displayRelease,episodeAi
 import {tabletLayout} from './src/tablet-layout.mjs';
 import {profileDisplayKey,profileDisplayEnabled,readProfileDetails} from './src/trakt-profile.mjs';
 import {statsWindow,summarizeViewing,viewingSeries,accountViewing,statsLog,rankedTraktShows,historyRowId,watchedShowRowId,collectViewingPages} from './src/viewing-stats.mjs';
+import {isMovie,isTrackable,movieCaption,movieCalendarPath,readMovieCalendar,movieWatchlist,movieTotals} from './src/movies.mjs';
 import {mintAccent,palettes,themeMode,themeStorageKey,themeChoices,systemColorScheme} from './src/theme.mjs';
 const Theme=createContext(null);
 const useTheme=()=>useContext(Theme);
@@ -81,6 +82,10 @@ function Chip({label,selected,onPress,outlined=false}){
  return <Pressable accessibilityRole="button" accessibilityState={{selected}} accessibilityLabel={label} onPress={onPress} style={[s.chip,iosButtons&&s.iosChip,outlined&&s.outlinedTile,selected&&s.chipSel,outlined&&selected&&s.exploreChipSelected]}><Txt style={[s.chipText,selected&&{color:p.accent}]}>{menuLabel(label)}</Txt></Pressable>;
 }
 function Choices({values,active,set,outlined=false}){const {s}=useTheme();return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={s.chips}>{values.map(label=><Chip key={label} label={label} selected={label===active} outlined={outlined} onPress={()=>set(label)}/>)}</ScrollView>;}
+function MediaSegment({values=['TV SHOWS','MOVIES'],selected,onSelect}){
+ const {s,p}=useTheme();
+ return <View style={s.mediaSegment} accessibilityRole="tablist">{values.map(value=><Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:selected===value}} onPress={()=>onSelect(value)} style={[s.mediaSegmentItem,selected===value&&{backgroundColor:p.selection}]}><Txt style={[s.mediaSegmentText,selected===value&&{color:p.accent}]}>{value}</Txt></Pressable>)}</View>;
+}
 function Poster({media,style,art,banner=false,episode}){
  const {s}=useTheme();
  const [source,setSource]=useState(null),[failed,setFailed]=useState(false);
@@ -94,9 +99,11 @@ function Poster({media,style,art,banner=false,episode}){
    const candidate=async url=>{
     if(!url||!active)return null;
     if(!traktImageUrl(url))return url;
-    if(Platform.OS!=='web'||!globalThis.URL?.createObjectURL)return null;
+    if(Platform.OS!=='web'&&!isMovie(media))return null;
+    if(Platform.OS==='web'&&!globalThis.URL?.createObjectURL)return null;
     const blob=await cachedArtwork(url);
     if(!active||!blob)return null;
+    if(Platform.OS!=='web')return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(typeof reader.result==='string'?reader.result:null);reader.onerror=()=>resolve(null);reader.readAsDataURL(blob);});
     objectUrl=globalThis.URL.createObjectURL(blob);return objectUrl;
    };
    const start=fallback?null:await candidate(initial);
@@ -105,7 +112,7 @@ function Poster({media,style,art,banner=false,episode}){
    if(!active)return;
    const tvPicture=backup&&(!fallback||backup!==initial)?await candidate(backup):null;
    if(tvPicture){if(active)setSource(tvPicture);return;}
-   if(Platform.OS==='web'){
+   if(Platform.OS==='web'||isMovie(media)){
     const hydrated=await traktArtwork(media,episode);
     if(active&&hydrated&&(!fallback||hydrated!==initial)){const url=await candidate(hydrated);if(active&&url)setSource(url);}
    }
@@ -120,13 +127,13 @@ function Poster({media,style,art,banner=false,episode}){
   {!!source&&!failed&&<Image source={{uri:source}} resizeMode="cover" onError={()=>{setFailed(true);setFallback(true);}} style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]} accessibilityIgnoresInvertColors/>}
  </View>;
 }
-function MediaRail({title,items,open,empty,columns=0,outlined=false}){
+function MediaRail({title,items,open,empty,columns=0,outlined=false,onSave,isSaved}){
  const {s}=useTheme();
- const cards=items.map(m=><Pressable accessibilityRole="button" accessibilityLabel={`Open ${m.title}`} key={m.key} onPress={()=>open(m)} style={columns?{width:`${100/columns}%`,paddingHorizontal:6,paddingBottom:14}:{width:112}}>
+ const cards=items.map(m=><View key={m.key} style={columns?{width:`${100/columns}%`,paddingHorizontal:6,paddingBottom:14}:{width:112}}><Pressable accessibilityRole="button" accessibilityLabel={`Open ${m.title}`} onPress={()=>open(m)} style={{flex:1}}>
    {outlined?<View style={[s.outlinedTile,s.exploreShowCard]}>
-     <Poster media={m} style={s.exploreCardPoster}/><Txt numberOfLines={2} style={s.railTitle}>{m.title}</Txt><Meta numberOfLines={1}>{[m.year,'Series'].filter(Boolean).join(' · ')}</Meta>
-   </View>:<><Poster media={m} style={columns?{width:'100%',aspectRatio:2/3}:{width:112,height:165}}/><Txt numberOfLines={2} style={s.railTitle}>{m.title}</Txt><Meta>{[m.year,'Series'].filter(Boolean).join(' · ')}</Meta></>}
- </Pressable>);
+     <Poster media={m} style={s.exploreCardPoster}/><Txt numberOfLines={2} style={s.railTitle}>{m.title}</Txt><Meta numberOfLines={1}>{(isMovie(m)?movieCaption(m):[m.year,'Series'].filter(Boolean).join(' · '))}</Meta>
+   </View>:<><Poster media={m} style={columns?{width:'100%',aspectRatio:2/3}:{width:112,height:165}}/><Txt numberOfLines={2} style={s.railTitle}>{m.title}</Txt><Meta>{(isMovie(m)?movieCaption(m):[m.year,'Series'].filter(Boolean).join(' · '))}</Meta></>}
+ </Pressable>{onSave&&<Pressable accessibilityRole="button" accessibilityLabel={isSaved(m)?'Remove '+m.title+' from watchlist':'Save '+m.title+' to watchlist'} onPress={()=>onSave(m)} style={[s.movieBookmark,{backgroundColor:'rgba(0,0,0,0.68)'}]}><Txt style={{fontSize:20,color:isSaved(m)?'#8CE4BF':'white'}}>{isSaved(m)?'✓':'＋'}</Txt></Pressable>}</View>);
  return <View style={s.section}><Head>{title}</Head>{!items.length?<Meta>{empty||'No titles here yet.'}</Meta>:columns?
    <View style={s.posterGrid}>{cards}</View>:
    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingRight:2}}>{cards}</ScrollView>}</View>;
@@ -152,6 +159,10 @@ function MediaRow({item,onPress,trailing,caption,badge,episodeCard=false}){
  return <Shell style={episodeCard?s.episodeRow:s.mediaLine}><Pressable style={[s.row,{flex:1,gap:11}]} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} onPress={onPress}>
   <Poster media={item} style={{width:40,height:58}}/><View style={{flex:1,gap:3}}><Txt style={{fontWeight:'750'}}>{item.title}</Txt><Meta>{caption??[item.year,item.genre].filter(Boolean).join(' · ')}</Meta>{badge}</View>
  </Pressable>{trailing}</Shell>;
+}
+function MovieRow({item,caption,onPress,trailing,countdown}){
+ const {s}=useTheme();
+ return <EpisodeCard style={s.episodeRow}><Pressable accessibilityRole="button" accessibilityLabel={'Open '+item.title} onPress={onPress} style={[s.row,{flex:1,gap:12}]}><Poster media={item} style={{width:62,height:90,borderRadius:10}}/><View style={{flex:1,gap:5}}><Txt numberOfLines={2} style={{fontSize:16,fontWeight:'750'}}>{item.title}</Txt><Meta>{caption??movieCaption(item)}</Meta></View></Pressable>{trailing}{countdown&&<CountdownBadge countdown={countdown}/>}</EpisodeCard>;
 }
 function StatValue({value,label}){
  const {s}=useTheme();
@@ -198,7 +209,8 @@ function ViewingStats({session,account,local,onOpen,onRetryAccount}){
  const ratings=session?(tvRatings?.every(x=>x!=null)?tvRatings.reduce((a,b)=>a+b,0):null):Object.keys(local.ratings).filter(k=>/^(tv:|trakt:show:)/.test(k)).length;
  const dateLabel=day=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'}).format(new Date(day+'T12:00:00'));
  return <>
-  <Head>STATS</Head><Meta>{source} · TV only</Meta>
+  <Head>STATS</Head><Meta>{source} · TV stats</Meta>
+  <Head>Movies · All time</Head><View style={s.stats}><StatValue value={showStat(session?account?.movie?.plays:movieTotals(null,local.log).plays)} label="Movies Watched"/><StatValue value={formatWatchTime(session?account?.movie?.minutes:movieTotals(null,local.log).minutes)} label="Movie Watch Time"/></View>
   <Choices outlined values={['This Month','All Time']} active={range} set={setRange}/>
   {(!all&&session&&!snapshot?.log&&!seriesError)&&<Meta accessibilityLiveRegion="polite">Loading this month’s stats…</Meta>}
   {all&&session&&!metrics&&<Meta>{account?.unavailable?'All-time totals are unavailable.':'Loading all-time totals…'}</Meta>}
@@ -269,7 +281,7 @@ function CalendarEpisodeRow({item,episode,date,airtime,counts,onShow,onEpisode,t
   </View>
  </View><CountdownBadge countdown={countdown}/></View></EpisodeCard>;
 }
-function useReleaseCalendar(scope,enabled,session,retry){
+function useReleaseCalendar(scope,enabled,session,retry,movies=false){
  const [result,setResult]=useState(null),request=useRef(null);
  const reload=useCallback(async({keepRows=false}={})=>{
   if(!enabled)return;
@@ -278,8 +290,8 @@ function useReleaseCalendar(scope,enabled,session,retry){
   request.current=ac;
   if(!keepRows)setResult({session,retry,loading:true,error:'',rows:[]});
   try{
-   const data=await (scope==='all'?trakt(calendarPath('all',now),ac.signal):session.calendar(now));
-   if(!ac.signal.aborted)setResult({session,retry,loading:false,error:'',rows:readCalendar(data)});
+   const data=await (movies?(scope==='all'?trakt(movieCalendarPath('all',now,globalDays),ac.signal):session.movieCalendar(now)):(scope==='all'?trakt(calendarPath('all',now),ac.signal):session.calendar(now)));
+   if(!ac.signal.aborted)setResult({session,retry,loading:false,error:'',rows:movies?readMovieCalendar(data,now):readCalendar(data,now)});
   }catch(e){
    if(!ac.signal.aborted){
     const error=e.status===401?'Reconnect Trakt in Settings to see your releases.':'Could not load the release calendar.';
@@ -288,7 +300,7 @@ function useReleaseCalendar(scope,enabled,session,retry){
     if(keepRows)throw e;
    }
   }
- },[scope,enabled,session,retry]);
+ },[scope,enabled,session,retry,movies]);
  useEffect(()=>{
   void reload();
   return()=>request.current?.abort();
@@ -335,6 +347,7 @@ function TrakyApp(){
  const [pulling,setPulling]=useState(false),pullLock=useRef(false),pullController=useRef(null);
  const [tab,setTab]=useState(initialTab),[query,setQuery]=useState(''),[genre,setGenre]=useState('Any genre'),[sort,setSort]=useState('Recently added'),[watchState,setWatchState]=useState('Up next');
  const searchInput=useRef(null),[searchFocused,setSearchFocused]=useState(false),[searchOpen,setSearchOpen]=useState(false);
+ const [homeMedia,setHomeMedia]=useState('TV SHOWS'),[exploreMedia,setExploreMedia]=useState('TV SHOWS'),[calendarMedia,setCalendarMedia]=useState('ALL'),[searchMedia,setSearchMedia]=useState('ALL'),[movieLive,setMovieLive]=useState([]),[movieDiscoveryError,setMovieDiscoveryError]=useState(false),[movieRetry,setMovieRetry]=useState(0);
  const [extras,setExtras]=useState({}),[hits,setHits]=useState([]),[searchStatus,setSearchStatus]=useState(''),[live,setLive]=useState([]);
  const [episodeCache,setEpisodeCache]=useState({}),[detail,setDetail]=useState(null),[episodeStatus,setEpisodeStatus]=useState(''),[cast,setCast]=useState([]),[castVisible,setCastVisible]=useState(false),[season,setSeason]=useState(null),[episode,setEpisode]=useState(null);
  const [sheet,setSheet]=useState(initialSheet),[field,setField]=useState(''),[watchedDay,setWatchedDay]=useState(today),[review,setReview]=useState(''),[spoiler,setSpoiler]=useState(false),[reveal,setReveal]=useState(false),[notice,setNotice]=useState('');
@@ -397,6 +410,8 @@ function TrakyApp(){
   return()=>{sub.remove();clearInterval(timer);};
  },[alertCalendar,traktSession,myReleases.reload]);
  const allReleases=useReleaseCalendar('all',wantsAll,null,calendarRetry);
+ const myMovieReleases=useReleaseCalendar('my',Boolean(traktSession&&calendarOpen&&!wantsAll&&calendarMedia!=='TV'),traktSession,calendarRetry,true);
+ const allMovieReleases=useReleaseCalendar('all',wantsAll&&calendarMedia!=='TV',null,calendarRetry,true);
  useEffect(()=>{if(calendarOpen)setCalendarLimit(40);},[calendarOpen,calendarView,calendarRetry]);
  const web=Platform.OS==='web'?globalThis.window:null;
  const signingNative=supportsDeviceTrakt&&!!trId;
@@ -415,8 +430,9 @@ function TrakyApp(){
   (async()=>{
    try{
     const stats=await traktSession.userStats();
-    const value=tvWatchTotal(stats),minutes=tvWatchMinutes(stats);
-    if(active)setWatchTotals({session:traktSession,value,minutes,summary:accountViewing(stats),unavailable:value==null||minutes==null});
+    const tv=tvWatchTotal(stats),tvMinutes=tvWatchMinutes(stats),movie=movieTotals(stats);
+    const value=tv==null||movie.plays==null?null:tv+movie.plays,minutes=tvMinutes==null||movie.minutes==null?null:tvMinutes+movie.minutes;
+    if(active)setWatchTotals({session:traktSession,value,minutes,movie,summary:accountViewing(stats),unavailable:value==null||minutes==null});
    }catch{if(active)setWatchTotals(previous=>({...(previous?.session===traktSession?previous:{}),session:traktSession,unavailable:true}));}
   })();
   return()=>{active=false;};
@@ -429,7 +445,7 @@ function TrakyApp(){
    archiveLock.current=true;setHistoryBusy(true);setHistoryError('');
    try{
     const start=archive||{page:1,through:remote.historyThrough,log:remote.log,complete:false};
-    const rows=await traktSession.episodeHistory(start.page+1,start.through);
+    const rows=await traktSession.history(start.page+1,start.through);
     if(generation===archiveVersion.current)setArchive(addHistoryPage(start,rows,fromTrakt({history:rows}).log));
    }catch(e){
     if(generation!==archiveVersion.current)return;
@@ -475,9 +491,9 @@ function TrakyApp(){
      directRequest.current=request;
     }else directRequest.current=null;
     setQueueRefresh(n=>n+1);
-    const [profile,watchlist,history,ratings,shows,hidden]=await Promise.all([session.profile(),session.watchlist(),session.episodeHistory(1,historyThrough),session.ratings(),session.watchedShows(),hiddenPromise]);
+    const [profile,watchlist,history,ratings,shows,movies,movieHistory,hidden]=await Promise.all([session.profile(),session.watchlist(),session.history(1,historyThrough),session.ratings(),session.watchedShows(),session.watchedMovies(),session.recentMovieHistory(historyThrough),hiddenPromise]);
     if(sessionGuard.current!==session)return false;
-    setRemote({...fromTrakt({watchlist,history,ratings}),historyThrough,hidden,watched:parseWatched(shows,'show'),username:profile?.username||profile?.name||'Trakt'});
+    setRemote({...fromTrakt({watchlist,history,ratings}),historyThrough,movieRecent:fromTrakt({history:movieHistory}).log,hidden,watched:[...parseWatched(shows,'show'),...parseWatched(movies,'movie')],username:profile?.username||profile?.name||'Trakt'});
     fetched.current=Date.now();setLastSync(fetched.current);setTraktMessage('');return true;
    }catch(e){
     if(sessionGuard.current!==session)return false;
@@ -529,7 +545,7 @@ function TrakyApp(){
  useEffect(()=>{const c=new AbortController();enrich(c.signal).then(x=>{if(!c.signal.aborted)setExtras(x);});if(trId)trending('show',c.signal).then(x=>{if(!c.signal.aborted)setLive(x);}).catch(()=>{});return()=>c.abort();},[]);
  useEffect(()=>{const q=query.trim();setHits([]);if(q.length<2){setSearchStatus('');return;}
    const ac=new AbortController();setSearchStatus('Searching the catalog…');
-   const t=setTimeout(()=>searchRemote(q,ac.signal,{seriesOnly:true}).then(r=>{if(!ac.signal.aborted){setHits(r.items);setSearchStatus(r.offline?'Online search unavailable. Showing local matches.':'');}}),350);
+   const t=setTimeout(()=>searchRemote(q,ac.signal,{seriesOnly:false}).then(r=>{if(!ac.signal.aborted){setHits(r.items);setSearchStatus(r.offline?'Online search unavailable. Showing local matches.':'');}}),350);
    return()=>{clearTimeout(t);ac.abort();};
  },[query]);
  useEffect(()=>()=>{pullController.current?.abort();},[tab,query,genre,sheet?.mode,calendarView,traktSession]);
@@ -546,7 +562,7 @@ function TrakyApp(){
  const [cloudLimit,setCloudLimit]=useState(20);
  const [directQueue,setDirectQueue]=useState(null);
  const [cloudNext,setCloudNext]=useState(null),[cloudLoading,setCloudLoading]=useState(false),[cloudFailed,setCloudFailed]=useState(false);
- const queueVisible=tab==='Home'||tab==='Watchlist';
+ const queueVisible=tab==='Home'&&homeMedia==='TV SHOWS'||tab==='Watchlist';
  const currentDirect=directQueue?.session===traktSession?directQueue:null;
  const [upNextLoading,setUpNextLoading]=useState(false),[upNextFailed,setUpNextFailed]=useState(false),[queueTry,setQueueTry]=useState(0);
  queueParams.current={visible:queueVisible,limit:cloudLimit,retry:queueTry};
@@ -630,6 +646,12 @@ function TrakyApp(){
  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),3000);return()=>clearTimeout(t);},[notice]);
  useEffect(()=>{if(!watchUndo)return;const t=setTimeout(()=>setWatchUndo(null),7000);return()=>clearTimeout(t);},[watchUndo]);
  useEffect(()=>{setWatchUndo(null);},[traktSession]);
+ useEffect(()=>{
+   if(tab!=='Explore'||exploreMedia!=='MOVIES'||!trId)return;
+   const ac=new AbortController();setMovieDiscoveryError(false);
+   trending('movie',ac.signal).then(items=>{if(!ac.signal.aborted)setMovieLive(items);}).catch(()=>{if(!ac.signal.aborted)setMovieDiscoveryError(true);});
+   return()=>ac.abort();
+ },[tab,exploreMedia,movieRetry]);
  const catalog=useMemo(()=>featured.map(m=>extras[m.key]?{...m,...Object.fromEntries(Object.entries(extras[m.key]).filter(([,v])=>v!=null))}:m),[extras]);
  const allLocal=merge([...catalog,...Object.values(state.saved).map(x=>x.item),...state.log.map(x=>x.item),...state.lists.flatMap(x=>x.entries)]);
  const [genreFetch,setGenreFetch]=useState({genre:'',items:[],loading:false,failed:false});
@@ -647,7 +669,7 @@ function TrakyApp(){
  const q=query.trim();
  const searchPageActive=!!q||(iosButtons&&searchOpen);
  const profileHeader=iosButtons&&tab==='Profile'&&!searchPageActive;
- const result=merge([...matchLocal(q,allLocal),...hits]).filter(m=>isSeries(m)&&canShow(m,'discovery'));
+ const result=merge([...hits,...matchLocal(q,allLocal)]).filter(m=>isTrackable(m)&&canShow(m,'discovery')&&(searchMedia==='ALL'||(searchMedia==='TV SHOWS'?isSeries(m):isMovie(m))));
  const pullRefresh=async()=>{
   if(pullLock.current)return;
   const ac=new AbortController();
@@ -655,14 +677,15 @@ function TrakyApp(){
   try{
    if(q&&sheet?.mode!=='calendar'){
     if(q.length<2)return;
-    const result=await searchRemote(q,ac.signal,{seriesOnly:true});
+    const result=await searchRemote(q,ac.signal,{seriesOnly:false});
     if(ac.signal.aborted)return;
     if(result.offline)throw new Error('Catalog offline');
     setHits(result.items);setSearchStatus('');
    }else if(sheet?.mode==='calendar'||calendarTab){
-    if(wantsAll||traktSession)await (wantsAll?allReleases:myReleases).reload({keepRows:true});
+    if(wantsAll||traktSession){await Promise.all([calendarMedia!=='MOVIES'?(wantsAll?allReleases:myReleases).reload({keepRows:true}):Promise.resolve(),calendarMedia!=='TV'?(wantsAll?allMovieReleases:myMovieReleases).reload({keepRows:true}):Promise.resolve()]);}
     else await refreshLocalGuides(ac.signal);
    }else if(tab==='Explore'){
+    if(exploreMedia==='MOVIES'){const items=await trending('movie',ac.signal);if(!ac.signal.aborted){setMovieLive(items);setMovieDiscoveryError(false);}return;}
     await Promise.all([
      enrich(ac.signal).then(data=>{if(!ac.signal.aborted)setExtras(prev=>({...prev,...data}));}),
      trId&&(selectedGenre?genreSeries(genre,ac.signal).then(items=>{if(!ac.signal.aborted)setGenreFetch({genre,items,loading:false,failed:false});}):
@@ -693,7 +716,7 @@ function TrakyApp(){
  const refreshControl=Platform.OS!=='web'?<RefreshControl refreshing={pulling} onRefresh={pullRefresh} tintColor={accent} colors={[accent]} progressBackgroundColor={paper}/>:undefined;
 
  const episodesFor=m=>episodeCache[m.key]??m.starter??[];
- const open=(m)=>{if(!isSeries(m))return;Keyboard.dismiss();setEpisode(null);setSeason(null);setReveal(false);setSheet(null);setDetail(m);};
+ const open=(m)=>{if(!isTrackable(m))return;Keyboard.dismiss();setEpisode(null);setSeason(null);setReveal(false);setSheet(null);setDetail(m);if(isMovie(m))fetchMovieDetails(m).then(info=>{if(info)setDetail(current=>current?.key===m.key?{...m,...info,key:m.key}:current);}).catch(()=>{});};
  const closeSearch=()=>{Keyboard.dismiss();setQuery('');setSearchFocused(false);setSearchOpen(false);};
  const openSearch=()=>{if(iosButtons&&!searchOpen)setSearchOpen(true);else searchInput.current?.focus();};
  const go=(n)=>{if(iosButtons)closeSearch();else{Keyboard.dismiss();setQuery('');}setGenre('Any genre');if(n==='Watchlist'&&tab!==n)setWatchState('Up next');setTab(n);};
@@ -726,9 +749,9 @@ function TrakyApp(){
     if(!item||(e&&!ep)){storeLocal(true);return false;}
     const timestamp=watchTimestamp(date,withUndo?new Date(Math.floor(Date.now()/1000)*1000):new Date());
     assertWrite(await session.log(item,ep,timestamp),'history');
-    if(withUndo&&ep?.ids?.trakt){
-     try{const at=Date.parse(timestamp);const rows=await session.viewingHistory(1,new Date(at-1000).toISOString(),new Date(at+1000).toISOString());
-      const id=exactWatchEventId(rows,ep.ids.trakt,timestamp);if(id!=null)undoReceipt={session,id};
+    if(withUndo&&(ep?.ids?.trakt||isMovie(item))){
+     try{const at=Date.parse(timestamp);const start=new Date(at-1000).toISOString(),end=new Date(at+1000).toISOString();const rows=ep?await session.viewingHistory(1,start,end):await session.movieHistoryAt(start,end);
+      const id=exactWatchEventId(rows,(ep??item).ids.trakt,timestamp,ep?'episode':'movie');if(id!=null)undoReceipt={session,id};
      }catch{/* The watch was written; never guess at a remote history ID. */}
     }
     if(local.checkIn&&sameTitle(local.checkIn.item,m)&&epKey(m,local.checkIn.episode)===epKey(m,e))change({type:'clearCheckIn'});
@@ -740,7 +763,7 @@ function TrakyApp(){
   const receipt=watchUndo;if(!receipt||syncBusy)return;setWatchUndo(null);
   if(receipt.localId){change({type:'removeLog',id:receipt.localId});setNotice('Watch removed');return;}
   if(sessionGuard.current!==receipt.session)return;
-  void syncWrite(async session=>{const result=await session.removeWatch(receipt.id);if(!result?.deleted?.episodes)throw new Error('Trakt did not confirm the removal. Refresh before retrying.');clearArchive();return true;},'Watch removed from Trakt');
+  void syncWrite(async session=>{const result=await session.removeWatch(receipt.id);if(!(result?.deleted?.episodes||result?.deleted?.movies))throw new Error('Trakt did not confirm the removal. Refresh before retrying.');clearArchive();return true;},'Watch removed from Trakt');
  };
  const save=m=>{
    const cs=cloudSaved(m),ls=localSaved(m);
@@ -821,13 +844,16 @@ function TrakyApp(){
  const seasons=[...new Set(detailEp.map(e=>e.season))].sort((a,b)=>a-b);
  const currentSeason=season??seasons[0];
  const historyRows=useMemo(()=>combineWatches(state.log,archive?.log),[state.log,archive]);
- const logs=historyRows.filter(e=>isSeries(e.item));
+ const logs=historyRows.filter(e=>isTrackable(e.item));
+ const movieQueue=movieWatchlist(state.saved,state.log,state.cloudWatched);
+ const recentMovies=combineWatches(historyRows,remote?.movieRecent).filter(e=>isMovie(e.item)).slice(0,8);
  const recentShows=state.log.filter(e=>isSeries(e.item)).slice(0,6);
  const accountWatchTotal=watchTotals?.session===traktSession?watchTotals:null;
  const accountWatches=!!traktSession;
- const localWatchCount=local.log.filter(e=>isSeries(e.item)&&e.episode).length;
+ const localWatchCount=local.log.filter(e=>isSeries(e.item)&&e.episode||isMovie(e.item)).length;
+ const localMovieMinutes=movieTotals(null,local.log).minutes,localTvMinutes=localTvWatchMinutes(local.log);
  const watchNumber=accountWatches?(accountWatchTotal?.value?.toLocaleString()??(accountWatchTotal?.unavailable?'—':'…')):localWatchCount.toLocaleString();
- const watchTime=accountWatches?(accountWatchTotal?formatWatchTime(accountWatchTotal.minutes):'…'):formatWatchTime(localTvWatchMinutes(local.log));
+ const watchTime=accountWatches?(accountWatchTotal?formatWatchTime(accountWatchTotal.minutes):'…'):formatWatchTime(localMovieMinutes==null||localTvMinutes==null?null:localMovieMinutes+localTvMinutes);
  const noteOf=detail?state.reviews[epKey(detail,targetEpisode)]:null;
  const noteTarget=noteOf;
  const renderTraktSettings=()=><View style={s.settingsCard}>
@@ -849,6 +875,7 @@ function TrakyApp(){
    episodeCache[item.key]?progress(state,item,episodeCache[item.key]):null,
  );
  const upcomingCalendarRow=({key,item,episode,date,releaseAt,airtime,countdown},featuredLayout)=>{
+  if(isMovie(item))return <MovieRow key={key} item={item} caption={'Movie release · '+date} countdown={countdown} onPress={()=>open(item)}/>;
   const onEpisode=()=>{open(item);setEpisode({...episode,calendarUpcoming:true,releaseAt});};
   return featuredLayout?
    <CalendarEpisodeRow key={key} item={item} episode={episode} date={date} airtime={airtime} counts={countsForCalendar(item)} countdown={countdown}
@@ -864,8 +891,8 @@ function TrakyApp(){
     return featuredLayout?
      <CalendarEpisodeRow key={e.id} item={e.item} episode={e.episode} date={`Watched ${e.day}`} counts={countsForCalendar(e.item)}
       onShow={()=>open(e.item)} onEpisode={onEpisode} trailing={trailing}/>:
-     <MediaRow episodeCard key={e.id} item={e.item} onPress={onEpisode} caption={`${e.day}${e.episode?' · '+code(e.episode):''}`} trailing={trailing}/>;
-   }):<Meta>No TV episodes logged yet.</Meta>}
+     <MediaRow episodeCard key={e.id} item={e.item} onPress={onEpisode} caption={`${e.day}${e.episode?' · '+code(e.episode):' · Movie'}`} trailing={trailing}/>;
+   }):<Meta>No watches logged yet.</Meta>}
    {traktSession&&remote&&remote.log.length>0&&<View style={featuredLayout?s.note:s.profileHistoryFooter}>
     {!!historyError&&<Txt accessibilityRole="alert">{historyError}</Txt>}
     {archive?.complete?<Meta>End of Trakt watch history.</Meta>:<Btn text={historyBusy?'Loading older watches…':'Load older watches'} style={!featuredLayout&&s.outlinedTile} disabled={historyBusy||syncBusy} onPress={loadOlder}/>}
@@ -875,18 +902,25 @@ function TrakyApp(){
    const result=all?allReleases:myReleases;
    const content=localCalendar?next.map(({m,upcoming})=>({key:`${m.key}/${upcoming.season}/${upcoming.number}`,item:m,episode:upcoming})):
    result.rows.filter(({item})=>canShow(item));
-  const {groups,total}=groupCalendarEpisodes(content,new Date(calendarNow),calendarLimit);
-  const loading=localCalendar?upNextLoading:result.loading;
+  const movieResult=all?allMovieReleases:myMovieReleases;
+  const localMovies=Object.values(state.saved).filter(r=>isMovie(r.item)&&r.item.released).map(({item})=>({key:item.key,item,releaseDate:item.released}));
+  const movieContent=localCalendar?localMovies:movieResult.rows;
+  const rows=[...(calendarMedia!=='MOVIES'?content:[]),...(calendarMedia!=='TV'?movieContent:[])];
+  const {groups,total}=groupCalendarEpisodes(rows,new Date(calendarNow),calendarLimit);
+  const loading=(calendarMedia!=='MOVIES'&&(localCalendar?upNextLoading:result.loading))||(calendarMedia!=='TV'&&!localCalendar&&movieResult.loading);
+  const calendarError=!localCalendar&&((calendarMedia!=='MOVIES'&&result.error)||(calendarMedia!=='TV'&&movieResult.error));
    return <>{showScope&&<Head>Calendar</Head>}
     {showScope&&<Choices values={['My shows','All shows']} active={calendarView} set={setCalendarView}/>}
-    {showScope&&<Meta>{all?`All TV releases in the next ${globalDays} days.`:traktSession?`Trakt release dates for your watched and saved shows over the next ${personalDays} days.`:'Release dates already available for your saved shows. Connect Trakt for your full calendar.'}</Meta>}
+    <MediaSegment values={['ALL','TV','MOVIES']} selected={calendarMedia} onSelect={setCalendarMedia}/>
+    {!!calendarError&&total>0&&<Meta>Some releases couldn’t refresh. Pull down to retry.</Meta>}
+    {showScope&&<Meta>{all?`All releases in the next ${globalDays} days.`:traktSession?`Trakt release dates for your watched and saved titles over the next ${personalDays} days.`:'Release dates already available for your saved shows. Connect Trakt for your full calendar.'}</Meta>}
     {loading&&!total?null:
-     result.error&&!localCalendar?<><Txt accessibilityRole="alert">{result.error}</Txt><Btn text="Refresh calendar" onPress={()=>setCalendarRetry(n=>n+1)}/></>:
+     calendarError&&!total?<><Txt accessibilityRole="alert">{calendarError}</Txt><Btn text="Refresh calendar" onPress={()=>setCalendarRetry(n=>n+1)}/></>:
       groups.length?<>{groups.map(group=><View key={group.key} style={s.calendarSection}>
        <Txt accessibilityRole="header" style={s.calendarSectionTitle}>{group.label}</Txt>
        {group.rows.map(row=>upcomingCalendarRow(row,!showScope))}
       </View>)}{total>calendarLimit&&<Btn text="Show more releases" onPress={()=>setCalendarLimit(n=>n+40)}/>}</>:
-     <Empty title="No upcoming episodes found" copy={localCalendar?'Connect Trakt to load your personal release schedule.':all?`No releases were returned for the next ${globalDays} days.`:`None of your shows have a listed release in the next ${personalDays} days.`} action={localCalendar?'Trakt settings':!showScope||all?undefined:'Browse all releases'} onPress={()=>{if(localCalendar)setSheet({mode:'settings'});else setCalendarView('All shows');}}/>}
+     <Empty title="No upcoming releases found" copy={localCalendar?'Connect Trakt to load your personal release schedule.':all?`No releases were returned for the next ${globalDays} days.`:`None of your selected titles have a listed release in the next ${personalDays} days.`} action={localCalendar?'Trakt settings':!showScope||all?undefined:'Browse all releases'} onPress={()=>{if(localCalendar)setSheet({mode:'settings'});else setCalendarView('All shows');}}/>}
    </>;
  };
  const showCalendar=()=>{
@@ -901,13 +935,13 @@ function TrakyApp(){
   if(sheet.mode==='stats')return <ViewingStats session={traktSession} account={accountWatchTotal} local={local} onOpen={open} onRetryAccount={()=>setWatchTotalsRetry(n=>n+1)}/>;
   if(sheet.mode==='calendar')return renderCalendar();
   if(sheet.mode==='queue')return <><Head>Up next</Head>{nextRows.length?nextRows.map(({item})=><WatchRow key={item.key} m={item} strict/>):queueStatus()}{moreQueue()}</>;
-  if(sheet.mode==='log')return <><Head>Log a watch</Head><Meta>{sheet.ep?code(sheet.ep)+' · '+sheet.ep.name:sheet.item.title}</Meta><TextInput value={watchedDay} accessibilityLabel="Watch date" onChangeText={setWatchedDay} placeholder="YYYY-MM-DD" autoCapitalize="none" maxLength={10} style={s.input}/><Meta>{traktSession?'Matched titles are logged in Trakt. Previous watches are kept.':'Use YYYY-MM-DD. Previous watches are kept.'}</Meta><Btn text="Save watch" primary disabled={!validDay(watchedDay)||watchedDay>today()} onPress={()=>{log(sheet.item,sheet.ep,watchedDay);close();}}/></>;
+  if(sheet.mode==='log')return <><Head>Log a watch</Head><Meta>{sheet.ep?code(sheet.ep)+' · '+sheet.ep.name:sheet.item.title}</Meta><TextInput value={watchedDay} accessibilityLabel="Watch date" onChangeText={setWatchedDay} placeholder="YYYY-MM-DD" autoCapitalize="none" maxLength={10} style={s.input}/><Meta>{traktSession?'Matched titles are logged in Trakt. Previous watches are kept.':'Use YYYY-MM-DD. Previous watches are kept.'}</Meta><Btn text="Save watch" primary disabled={!validDay(watchedDay)||watchedDay>today()||!!(isMovie(sheet.item)&&sheet.item.released&&sheet.item.released>watchedDay)} onPress={()=>{log(sheet.item,sheet.ep,watchedDay);close();}}/></>;
   if(sheet.mode==='removeTraktWatch')return <><Head>Remove this Trakt watch?</Head><Meta>{sheet.row.item.title} · {sheet.row.day}. This removes only this watch event from Trakt.</Meta><Btn text="Remove from Trakt" primary onPress={()=>{const row=sheet.row;close();if(traktSession)syncWrite(async session=>{assertWrite(await session.removeWatch(Number(row.id.slice('trakt-log:'.length))),'remove');clearArchive();return true;},'Watch removed from Trakt');}}/><Btn text="Cancel" onPress={close}/></>;
   if(sheet.mode==='review')return <><Head>Private review</Head><Meta>Saved on this device. Nothing is posted.</Meta><TextInput multiline maxLength={1500} value={review} accessibilityLabel="Review text" onChangeText={setReview} placeholder="What did you think?" style={[s.input,{height:115,textAlignVertical:'top'}]}/><Chip label="Contains spoilers" selected={spoiler} onPress={()=>setSpoiler(!spoiler)}/><Btn text="Save review" primary onPress={()=>{change({type:'note',item:sheet.item,episode:sheet.ep,text:review,spoiler});close();setNotice('Review saved on this device');}}/></>;
   if(sheet.mode==='rating')return <><Head>{sheet.season!=null?`Rate Season ${sheet.season}`:'Your rating'}</Head><Meta>{traktSession?'Changes go to Trakt for matched titles.':'Saved on this device, not posted to Trakt.'}</Meta><View style={s.ratingGrid}>{[1,2,3,4,5,6,7,8,9,10].map(v=><Chip key={v} label={String(v)} selected={displayedRating(sheet.item,sheet.ep,sheet.season)===v} onPress={()=>{rate(sheet.item,sheet.ep,sheet.season,v);close();}}/>)}</View><Btn text="Clear rating" onPress={()=>{rate(sheet.item,sheet.ep,sheet.season,0);close();}}/></>;
   if(sheet.mode==='newList')return <><Head>New list</Head><TextInput accessibilityLabel="List name" value={field} onChangeText={setField} placeholder="e.g. Weekend queue" style={s.input}/><Btn text="Create list" primary disabled={!field.trim()||state.lists.some(x=>x.name.toLowerCase()===field.trim().toLowerCase())} onPress={()=>{const id=newId();change({type:'makeList',name:field,id});setSheet(sheet.item?{mode:'pickList',item:sheet.item}:{mode:'list',listId:id});}}/></>;
   if(sheet.mode==='pickList')return <><Head>Add to list</Head>{state.lists.map(l=><Btn key={l.id} menuCase={false} text={(l.entries.some(x=>x.key===sheet.item.key)?'✓  ':'')+l.name} onPress={()=>{change({type:'listItem',id:l.id,item:sheet.item});close();setNotice('List updated');}}/>)}<Btn text="Create a list" primary onPress={()=>{setField('');setSheet({mode:'newList',item:sheet.item});}}/></>;
-  if(sheet.mode==='list'&&list)return <><Head>{list.name}</Head>{list.entries.some(isSeries)?list.entries.filter(isSeries).map(m=><MediaRow key={m.key} item={m} onPress={()=>open(m)} trailing={<Btn text="Remove" label={`Remove ${m.title} from list`} onPress={()=>change({type:'listItem',id:list.id,item:m})}/>}/>):<Empty title="List is empty" copy="Open a title and use Add to list." action="Explore" onPress={()=>{close();go('Explore');}}/>}</>;
+  if(sheet.mode==='list'&&list)return <><Head>{list.name}</Head>{list.entries.some(isTrackable)?list.entries.filter(isTrackable).map(m=><MediaRow key={m.key} item={m} onPress={()=>open(m)} trailing={<Btn text="Remove" label={`Remove ${m.title} from list`} onPress={()=>change({type:'listItem',id:list.id,item:m})}/>}/>):<Empty title="List is empty" copy="Open a title and use Add to list." action="Explore" onPress={()=>{close();go('Explore');}}/>}</>;
   if(sheet.mode==='showPreferences')return <><Head>Hidden and dropped shows</Head><Meta>These choices are saved on this device. Your watch history stays unchanged.</Meta>
    {scopedShowPreferences.length?scopedShowPreferences.map(({item,status})=><MediaRow item={item} key={item.key} caption={status==='hidden'?'Hidden':'Dropped'} onPress={()=>open(item)}
     trailing={<Btn text={status==='hidden'?'Unhide':'Resume'} label={`${status==='hidden'?'Unhide':'Resume'} ${item.title}`} onPress={()=>updateShowPreference(item,null)}/>}/>):<Meta>No hidden or dropped shows.</Meta>}
@@ -954,14 +988,16 @@ function TrakyApp(){
   return null;
  };
  function body(){
-  if(q)return <><View style={s.space}><Head>SEARCH</Head><Meta>{result.length} matches</Meta></View>{!!searchStatus&&<Meta>{searchStatus}</Meta>}
-    {result.length?result.map(m=><MediaRow key={m.key} item={m} onPress={()=>open(m)} trailing={<Btn text={isSaved(m)?'✓':'+'} label={isSaved(m)?`Remove ${m.title} from watchlist`:`Save ${m.title}`} onPress={()=>save(m)} style={s.tick}/>}/>):<Empty title="No matches yet" copy="Try a different spelling or search for another TV show."/>}
+  if(q)return <><View style={s.space}><Head>SEARCH</Head><Meta>{result.length} matches</Meta></View><MediaSegment values={['ALL','TV SHOWS','MOVIES']} selected={searchMedia} onSelect={setSearchMedia}/>{!!searchStatus&&<Meta>{searchStatus}</Meta>}
+    {result.length?result.map(m=><MediaRow key={m.key} item={m} caption={isMovie(m)?movieCaption(m):undefined} onPress={()=>open(m)} trailing={<Btn text={isSaved(m)?'✓':'+'} label={isSaved(m)?`Remove ${m.title} from watchlist`:`Save ${m.title}`} onPress={()=>save(m)} style={s.tick}/>}/>):<Empty title="No matches yet" copy="Try a different spelling or search for another show or movie."/>}
     </>;
-  if(iosButtons&&searchOpen)return <Empty title="Search TV shows" copy="Type a show name to get started."/>;
+  if(iosButtons&&searchOpen)return <Empty title="Search TV & movies" copy="Type a title to get started."/>;
   if(tab==='Explore')return <>{!iosButtons&&<Head>EXPLORE</Head>}
+    <MediaSegment selected={exploreMedia} onSelect={setExploreMedia}/>
+    {exploreMedia==='MOVIES'?<><MediaRail outlined title={movieLive.length?'Trending Movies':'Discover Movies'} items={merge([...movieLive,...catalog.filter(isMovie)]).slice(0,12)} open={open} onSave={save} isSaved={isSaved} columns={explorePosterColumns(Platform.OS,posterColumns)}/>{movieDiscoveryError&&<Btn text="Retry movies" onPress={()=>setMovieRetry(n=>n+1)}/>}</>:<>
     <Choices outlined values={exploreGenres(Platform.OS)} active={genre} set={requested=>setGenre(current=>selectExploreGenre(Platform.OS,current,requested))}/>
     <MediaRail outlined title={selectedGenre?`${genre} shows`:live.length?'Trending Shows':'Discover this week'} items={browse.slice(0,selectedGenre?24:9)} open={open} columns={explorePosterColumns(Platform.OS,posterColumns)} empty={genreFeed?.loading?'Loading shows in this genre…':genreFeed?.failed?'Couldn’t load this genre. Try again.':selectedGenre?'No matching shows found. Try another genre.':undefined}/>
-    {selectedGenre&&genreFeed?.failed&&!browse.length&&<Btn text="Retry genre" style={s.outlinedTile} onPress={()=>setGenreRetry(n=>n+1)}/> }
+    {selectedGenre&&genreFeed?.failed&&!browse.length&&<Btn text="Retry genre" style={s.outlinedTile} onPress={()=>setGenreRetry(n=>n+1)}/> }</>}
     </>;
   if(calendarTab)return renderCalendar(false);
   if(tab==='Watchlist')return <><View style={s.space}><Head>WATCHLIST</Head><Btn text={sort==='Title A–Z'?'A–Z':'↕  Sort'} label="Change watchlist sorting" onPress={()=>setSort(sort==='Title A–Z'?'Recently added':'Title A–Z')}/></View>
@@ -971,6 +1007,7 @@ function TrakyApp(){
    {watchState==='Up next'&&moreQueue()}
    {shown.some(m=>m.kind==='show'&&!episodeCache[m.key])&&<Meta>* Starter episodes until the full guide loads.</Meta>}</>;
   if(tab==='Home'){
+   if(homeMedia==='MOVIES')return <>{!iosButtons&&<Head>HOME</Head>}<MediaSegment selected={homeMedia} onSelect={setHomeMedia}/><Head>WATCHLIST</Head>{movieQueue.length?movieQueue.map(item=><MovieRow key={item.key} item={item} onPress={()=>open(item)} trailing={<WatchCircle disabled={syncBusy||!!(item.released&&item.released>today())} label={'Mark '+item.title+' as watched'} onMark={()=>log(item,null,today(),true)}/>}/>):fromAccount&&!remote&&syncBusy?null:<Empty title="Your movie watchlist is empty" copy="Save movies from Explore or Search." action="Explore movies" onPress={()=>{setExploreMedia('MOVIES');go('Explore');}}/>}<Head>RECENTLY WATCHED</Head>{recentMovies.length?recentMovies.map(row=><MovieRow key={row.id} item={row.item} caption={row.day+' · Watched'} onPress={()=>open(row.item)} trailing={<Txt style={{color:accent,fontSize:24}}>✓</Txt>}/>):<Meta>No movies logged yet.</Meta>}</>;
    const checkIn=<>
    {isSeries(state.checkIn?.item)&&canShow(state.checkIn.item)&&<EpisodeCard><Meta>NOW WATCHING ON THIS DEVICE</Meta><HeadText title={state.checkIn.item.title}/><Meta>{state.checkIn.episode?.name||'Episode'} · Local check-in</Meta><View style={[s.row,{gap:8}]}><Btn text="Log as watched" onPress={()=>log(state.checkIn.item,state.checkIn.episode)}/><Btn text="End check-in" onPress={()=>change({type:'clearCheckIn'})}/></View></EpisodeCard>}
 </>;
@@ -989,8 +1026,8 @@ function TrakyApp(){
     upNextLoading?null:<Meta>No scheduled releases found for your saved shows.</Meta>}
 </>;
    const recent=<>
-   <Head>Recent activity</Head>{recentShows.length?recentShows.map(e=><MediaRow episodeCard={!!e.episode} item={e.item} key={e.id} onPress={()=>open(e.item)} caption={`${e.day}${e.episode?' · '+code(e.episode):''}`}/>):fromAccount&&!remote&&syncBusy?null:<Meta>Your watch activity will appear here. It stays on this device.</Meta>}</>;
-   return <>{!iosButtons&&<Head>HOME</Head>}{checkIn}{compactHome&&!twoPane?queue:twoPane?
+   <Head>Recent activity</Head>{recentShows.length?recentShows.map(e=><MediaRow episodeCard={!!e.episode} item={e.item} key={e.id} onPress={()=>open(e.item)} caption={`${e.day}${e.episode?' · '+code(e.episode):' · Movie'}`}/>):fromAccount&&!remote&&syncBusy?null:<Meta>Your watch activity will appear here. It stays on this device.</Meta>}</>;
+   return <>{!iosButtons&&<Head>HOME</Head>}<MediaSegment selected={homeMedia} onSelect={setHomeMedia}/>{checkIn}{compactHome&&!twoPane?queue:twoPane?
      <View style={s.tabletColumns}>
       <View style={[s.tabletSection,s.tabletMain]}><Head>Continue watching</Head>{queue}</View>
       <View style={s.tabletAside}><View style={s.tabletSection}>{upcoming}</View><View style={s.tabletSection}>{recent}</View></View>
@@ -1025,7 +1062,7 @@ function TrakyApp(){
  const detailPreference=detail&&!episode&&!sheet?showPreference(scopedShowPreferences,detail):null;
  const groups=useDetailMenu?detailMenuGroups({episode:!!episode,notReleased:episodeNotReleased,
   saved:!episode&&isSaved(detail),rating:displayedRating(detail,episode),preference:detailPreference,
-  hasSeason:detail.kind==='show'&&currentSeason!=null,castVisible,hasSource:!!detail.url}):[];
+  movie:isMovie(detail),hasSeason:detail.kind==='show'&&currentSeason!=null,castVisible,hasSource:!!detail.url}):[];
  const toggleCast=async()=>{
   if(castVisible){setCastVisible(false);return;}
   setCastVisible(true);
@@ -1046,7 +1083,7 @@ function TrakyApp(){
    case 'watchlist':return save(detail);
    case 'list':return setSheet({mode:'pickList',item:detail});
    case 'log':
-    if(!episode||episodeNotReleased)return;
+    if((!episode&&!isMovie(detail))||episodeNotReleased||(detail.released&&detail.released>today()))return;
     setWatchedDay(today());return setSheet({mode:'log',item:detail,ep:episode});
    case 'checkIn':
     if(!episode||episodeNotReleased)return;
@@ -1069,7 +1106,7 @@ function TrakyApp(){
     <View style={[s.frame,frameSize]}>
      <View style={s.header}>
       {iosButtons&&!searchOpen?<Txt accessibilityRole="header" style={s.tabHeaderTitle}>{menuLabel(tabLabel(Platform.OS,tab))}</Txt>:(
-      <View style={s.searchBox}><Txt style={{fontSize:25,color:p.headerText,lineHeight:30}}>⌕</Txt><TextInput ref={searchInput} autoFocus={iosButtons&&searchOpen} onFocus={()=>setSearchFocused(true)} onBlur={()=>setSearchFocused(false)} accessibilityLabel="Search TV shows" value={query} onChangeText={setQuery} placeholder={compactHome?"Search":"Search TV shows"} placeholderTextColor={p.headerPlaceholder} style={s.search} returnKeyType="search" autoCorrect={false} autoCapitalize="none"/>{!!q&&<Pressable style={iosButtons?s.iosHeaderButton:null} accessibilityRole="button" accessibilityLabel="Clear search" onPress={()=>setQuery('')}><Txt style={{color:'#fff',fontSize:23}}>×</Txt></Pressable>}{iosButtons&&<Pressable hitSlop={8} style={s.searchCancel} accessibilityRole="button" accessibilityLabel="Cancel search" onPress={closeSearch}><Txt style={s.searchCancelText}>CANCEL</Txt></Pressable>}</View>
+      <View style={s.searchBox}><Txt style={{fontSize:25,color:p.headerText,lineHeight:30}}>⌕</Txt><TextInput ref={searchInput} autoFocus={iosButtons&&searchOpen} onFocus={()=>setSearchFocused(true)} onBlur={()=>setSearchFocused(false)} accessibilityLabel="Search TV shows and movies" value={query} onChangeText={setQuery} placeholder={compactHome?"Search":"Search TV shows & movies"} placeholderTextColor={p.headerPlaceholder} style={s.search} returnKeyType="search" autoCorrect={false} autoCapitalize="none"/>{!!q&&<Pressable style={iosButtons?s.iosHeaderButton:null} accessibilityRole="button" accessibilityLabel="Clear search" onPress={()=>setQuery('')}><Txt style={{color:'#fff',fontSize:23}}>×</Txt></Pressable>}{iosButtons&&<Pressable hitSlop={8} style={s.searchCancel} accessibilityRole="button" accessibilityLabel="Cancel search" onPress={closeSearch}><Txt style={s.searchCancelText}>CANCEL</Txt></Pressable>}</View>
       )}
       {profileHeader&&<Btn text="Settings" style={[s.outlinedTile,s.profileSettings]} onPress={()=>setSheet({mode:'settings'})}/>}
       {!compactHome&&<Pressable style={s.round} accessibilityRole="button" accessibilityLabel="Settings" onPress={()=>setSheet({mode:'settings'})}><Txt style={s.whiteIcon}>⚙</Txt></Pressable>}
@@ -1102,14 +1139,15 @@ function TrakyApp(){
      {!!sheet?renderSheet():detail&&<>
       <EpisodeHeading episode={episode} style={[s.row,{alignItems:'flex-start',gap:14}]}>
        <Poster media={detail} art={episode?.image} episode={episode} style={{width:86,height:124}}/><View style={{flex:1,gap:6}}>
-        <Meta>{episode?code(episode):['TV SERIES',detail.year,detail.genre].filter(Boolean).join(' · ')}</Meta>
+        <Meta>{episode?code(episode):[isMovie(detail)?'MOVIE':'TV SERIES',detail.year,detail.genre,isMovie(detail)&&detail.runtime?detail.runtime+' min':null].filter(Boolean).join(' · ')}</Meta>
         <Txt style={s.detailTitle}>{episode?.name??detail.title}</Txt>
         {episode&&<Meta>{detail.title}{episode.runtime?` · ${episode.runtime} min`:''}</Meta>}
-        {!!episodeAirDate&&<Meta>{episodeAirDate}</Meta>}
+        {!!episodeAirDate&&<Meta>{episodeAirDate}</Meta>}{isMovie(detail)&&detail.released&&<Meta>{detail.released>today()?'Releases':'Released'} {detail.released}</Meta>}
         {!!(episode?.summary||(!episode&&detail.summary))&&<Meta numberOfLines={5}>{episode?.summary||detail.summary}</Meta>}
        </View>
       </EpisodeHeading>
-      {!useDetailMenu&&!episode&&<View style={s.actions}><Btn text={isSaved(detail)?'✓  Saved':'+  Watchlist'} primary onPress={()=>save(detail)}/>{Platform.OS==='android'?<><Btn text={detailPreference==='hidden'?'Unhide show':'Hide show'} onPress={()=>preferenceAction('hidden')}/><Btn text={detailPreference==='dropped'?'Resume show':'Drop show'} onPress={()=>preferenceAction('dropped')}/></>:<Btn text="+  Add to list" onPress={()=>setSheet({mode:'pickList',item:detail})}/>}</View>}
+      {!episode&&isMovie(detail)&&<View style={s.actions}>{useDetailMenu&&<Btn text={isSaved(detail)?'✓ Saved':'+ Watchlist'} onPress={()=>save(detail)}/>}<Btn text={watchCount(state,detail)>0?'✓  Log rewatch':'✓  Mark as watched'} primary disabled={syncBusy||!!(detail.released&&detail.released>today())} onPress={()=>{setWatchedDay(today());setSheet({mode:'log',item:detail,ep:null});}}/></View>}
+      {!useDetailMenu&&!episode&&<View style={s.actions}><Btn text={isSaved(detail)?'✓  Saved':'+  Watchlist'} primary onPress={()=>save(detail)}/>{Platform.OS==='android'&&isSeries(detail)?<><Btn text={detailPreference==='hidden'?'Unhide show':'Hide show'} onPress={()=>preferenceAction('hidden')}/><Btn text={detailPreference==='dropped'?'Resume show':'Drop show'} onPress={()=>preferenceAction('dropped')}/></>:<Btn text="+  Add to list" onPress={()=>setSheet({mode:'pickList',item:detail})}/>}</View>}
       {episodeNotReleased&&<Meta>This episode hasn’t aired yet.</Meta>}
       {!useDetailMenu&&episode&&!episodeNotReleased&&<View style={s.actions}><Btn text="✓  Log watch" primary onPress={()=>{setWatchedDay(today());setSheet({mode:'log',item:detail,ep:episode});}}/><Btn text="▶  Check in" onPress={()=>{change({type:'checkIn',item:detail,episode,at:new Date().toISOString()});setDetail(null);setEpisode(null);go('Home');}}/></View>}
       {!useDetailMenu&&<View style={s.actions}><Btn text={displayedRating(detail,episode)?`★ ${displayedRating(detail,episode)}/10`:'☆  Rate'} onPress={()=>setSheet({mode:'rating',item:detail,ep:episode})}/><Btn text="✎  Private review" onPress={()=>openReview(detail,episode)}/><Btn text="↗  Share" onPress={()=>share(detail,episode?.name||'').then(ok=>setNotice(ok?'Share prepared':'Sharing unavailable'))}/></View>}
@@ -1144,6 +1182,7 @@ return StyleSheet.create({
  round:{width:36,height:36,borderRadius:18,backgroundColor:'#ffffff1d',alignItems:'center',justifyContent:'center'},whiteIcon:{color:'#fff',fontSize:21},
  surface:{backgroundColor:paper,borderTopLeftRadius:24,borderTopRightRadius:24,overflow:'hidden',flex:1},contents:{gap:14,paddingHorizontal:15,paddingTop:15,paddingBottom:25},
  text:{color:ink,fontSize:14},meta:{color:dim,fontSize:12},heading:{fontSize:20,fontWeight:'780',letterSpacing:-.5},btn:{paddingHorizontal:12,paddingVertical:9,minHeight:40,borderRadius:15,justifyContent:'center',alignItems:'center',backgroundColor:card},primary:{backgroundColor:accent},btnText:{fontWeight:'700',textAlign:'center'},pressed:{opacity:.75},chip:{borderRadius:12,paddingHorizontal:10,minHeight:44,justifyContent:'center',backgroundColor:card,alignSelf:'flex-start'},chipSel:{backgroundColor:p.tint},chipText:{fontWeight:'650',fontSize:12},chips:{gap:7,paddingVertical:1},row:{flexDirection:'row',alignItems:'center'},space:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+ movieBookmark:{position:'absolute',right:12,top:11,width:32,height:32,borderRadius:16,alignItems:'center',justifyContent:'center'},mediaSegment:{flexDirection:'row',padding:3,borderWidth:1,borderColor:p.episodeEdge,borderRadius:24,backgroundColor:p.episodeCard,gap:3},mediaSegmentItem:{flex:1,minHeight:42,borderRadius:21,justifyContent:'center',alignItems:'center'},mediaSegmentText:{fontSize:12,fontWeight:'750'},
  section:{gap:9},
  poster:{borderRadius:10,overflow:'hidden',backgroundColor:'#252525',justifyContent:'flex-end'},artRing:{position:'absolute',top:'11%',right:'-20%',width:'95%',aspectRatio:1,borderWidth:15,borderColor:mintAccent+'26',borderRadius:200},artSlash:{position:'absolute',width:'112%',height:'20%',backgroundColor:mintAccent+'22',top:'25%',left:'-20%',transform:[{rotate:'-32deg'}]},artTitle:{color:'#fff',fontSize:17,fontWeight:'840',lineHeight:18,paddingHorizontal:7,paddingBottom:9,letterSpacing:-.35},railTitle:{fontWeight:'740',marginTop:5,lineHeight:17},
  dock:{borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:line,backgroundColor:paper,paddingTop:4,paddingBottom:6},dockItems:{flexDirection:'row',width:'100%',alignSelf:'center',alignItems:'center'},tabletDock:{maxWidth:680},tab:{flex:1,minHeight:49,alignItems:'center',justifyContent:'center',gap:3},tabIcon:{color:p.tabInactive,fontSize:21,lineHeight:23},active:{color:p.tabActive,fontWeight:'850'},empty:{backgroundColor:p.subtle,borderRadius:16,padding:20,alignItems:'center',gap:11},emptyMark:{height:44,width:44,borderRadius:22,backgroundColor:p.tint,alignItems:'center',justifyContent:'center'},

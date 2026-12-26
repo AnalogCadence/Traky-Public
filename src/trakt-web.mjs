@@ -48,7 +48,7 @@ export async function openSession(win,clientId,fetcher=fetch) {
 }
 const media=(row,kind)=> {
  const m=row[kind];if(!m?.ids?.trakt)return null;
- return {key:`trakt:${kind}:${m.ids.trakt}`,kind,ids:m.ids,title:m.title,year:m.year,poster:artworkUrl(m.images),colors:['#5f8272','#32434e'],url:`https://trakt.tv/${kind==='movie'?'movies':'shows'}/${m.ids.slug||m.ids.trakt}`};
+ return {key:`trakt:${kind}:${m.ids.trakt}`,kind,ids:m.ids,title:m.title,year:m.year,runtime:m.runtime,released:m.released,summary:m.overview,poster:artworkUrl(m.images),colors:['#5f8272','#32434e'],url:`https://trakt.tv/${kind==='movie'?'movies':'shows'}/${m.ids.slug||m.ids.trakt}`};
 };
 export function fromTrakt({watchlist=[],history=[],ratings=[]}) {
  const saved={},log=[],scores={},rated={};
