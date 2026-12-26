@@ -52,6 +52,7 @@ async function share(m,more=''){const message=`${m.title}${m.year?' ('+m.year+')
 const Txt=({children,style,...rest})=>{const {s}=useTheme();return <Text style={[s.text,style]} {...rest}>{children}</Text>;};
 const Meta=({children,style,...rest})=>{const {s}=useTheme();return <Txt style={[s.meta,style]} {...rest}>{children}</Txt>;};
 const Head=({children})=>{const {s}=useTheme();return <Txt accessibilityRole="header" style={s.heading}>{children}</Txt>;};
+const SectionHeading=({children})=>{const {s}=useTheme();return <Txt accessibilityRole="header" style={s.calendarSectionTitle}>{menuLabel(children)}</Txt>;};
 const settingsIcons={
  profile:require('./assets/settings-icons/profile.png'),
  hidden:require('./assets/settings-icons/hidden.png'),
@@ -172,7 +173,7 @@ function MediaRail({title,items,open,empty,columns=0,outlined=false,onSave,isSav
      <Poster media={m} style={s.exploreCardPoster}/><Txt numberOfLines={2} style={s.railTitle}>{m.title}</Txt><Meta numberOfLines={1}>{(isMovie(m)?movieCaption(m):[m.year,'Series'].filter(Boolean).join(' · '))}</Meta>
    </View>:<><Poster media={m} style={columns?{width:'100%',aspectRatio:2/3}:{width:112,height:165}}/><Txt numberOfLines={2} style={s.railTitle}>{m.title}</Txt><Meta>{(isMovie(m)?movieCaption(m):[m.year,'Series'].filter(Boolean).join(' · '))}</Meta></>}
  </Pressable>{onSave&&<Pressable accessibilityRole="button" accessibilityLabel={isSaved(m)?'Remove '+m.title+' from watchlist':'Save '+m.title+' to watchlist'} onPress={()=>onSave(m)} style={[s.movieBookmark,{backgroundColor:'rgba(0,0,0,0.68)'}]}><Txt style={{fontSize:20,color:isSaved(m)?'#8CE4BF':'white'}}>{isSaved(m)?'✓':'＋'}</Txt></Pressable>}</View>);
- return <View style={s.section}><Head>{title}</Head>{!items.length?<Meta>{empty||'No titles here yet.'}</Meta>:columns?
+ return <View style={s.section}><SectionHeading>{title}</SectionHeading>{!items.length?<Meta>{empty||'No titles here yet.'}</Meta>:columns?
    <View style={s.posterGrid}>{cards}</View>:
    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingRight:2}}>{cards}</ScrollView>}</View>;
 }
@@ -918,7 +919,7 @@ function TrakyApp(){
     onShow={()=>open(item)} onEpisode={onEpisode}/>:
    <MediaRow episodeCard key={key} item={item} caption={`${date} · ${code(episode)} · ${episode.name}`} badge={<AirtimeChip time={airtime}/>} onPress={onEpisode} trailing={<CountdownBadge countdown={countdown}/>}/>;
  };
- const renderWatchHistory=(featuredLayout=false)=><><Head>WATCH HISTORY</Head>
+ const renderWatchHistory=(featuredLayout=false)=><><SectionHeading>WATCH HISTORY</SectionHeading>
    {logs.length?logs.map(e=>{
     const onEpisode=()=>{open(e.item);if(e.episode)setEpisode(e.episode);};
     const trailing=e.id.startsWith('trakt-log:')?(traktSession?
@@ -954,7 +955,7 @@ function TrakyApp(){
     {loading&&!total?null:
      calendarError&&!total?<><Txt accessibilityRole="alert">{calendarError}</Txt><Btn text="Refresh calendar" onPress={()=>setCalendarRetry(n=>n+1)}/></>:
       groups.length?<>{groups.map(group=><View key={group.key} style={s.calendarSection}>
-       <Txt accessibilityRole="header" style={s.calendarSectionTitle}>{group.label}</Txt>
+       <SectionHeading>{group.label}</SectionHeading>
        {group.rows.map(row=>upcomingCalendarRow(row,!showScope))}
       </View>)}{total>calendarLimit&&<Btn text="Show more releases" onPress={()=>setCalendarLimit(n=>n+40)}/>}</>:
      <Empty title="No upcoming releases found" copy={localCalendar?'Connect Trakt to load your personal release schedule.':all?`No releases were returned for the next ${globalDays} days.`:`None of your selected titles have a listed release in the next ${personalDays} days.`} action={localCalendar?'Trakt settings':!showScope||all?undefined:'Browse all releases'} onPress={()=>{if(localCalendar)setSheet({mode:'settings'});else setCalendarView('All shows');}}/>}
@@ -1044,7 +1045,7 @@ function TrakyApp(){
    {watchState==='Up next'&&moreQueue()}
    {shown.some(m=>m.kind==='show'&&!episodeCache[m.key])&&<Meta>* Starter episodes until the full guide loads.</Meta>}</>;
   if(tab==='Home'){
-   if(homeMedia==='MOVIES')return <>{!iosButtons&&<Head>HOME</Head>}<MediaSegment selected={homeMedia} onSelect={setHomeMedia}/><MediaTransition selected={homeMedia}><Head>WATCHLIST</Head>{movieQueue.length?movieQueue.map(item=><MovieRow key={item.key} item={item} onPress={()=>open(item)} trailing={<WatchCircle disabled={syncBusy||!!(item.released&&item.released>today())} label={'Mark '+item.title+' as watched'} onMark={()=>log(item,null,today(),true)}/>}/>):fromAccount&&!remote&&syncBusy?null:<Empty title="Your movie watchlist is empty" copy="Save movies from Explore or Search." action="Explore movies" onPress={()=>{setExploreMedia('MOVIES');go('Explore');}}/>}<Head>RECENTLY WATCHED</Head>{recentMovies.length?recentMovies.map(row=><MovieRow key={row.id} item={row.item} caption={row.day+' · Watched'} onPress={()=>open(row.item)} trailing={<Txt style={{color:accent,fontSize:24}}>✓</Txt>}/>) :<Meta>No movies logged yet.</Meta>}</MediaTransition></>;
+   if(homeMedia==='MOVIES')return <>{!iosButtons&&<Head>HOME</Head>}<MediaSegment selected={homeMedia} onSelect={setHomeMedia}/><MediaTransition selected={homeMedia}><Head>WATCHLIST</Head>{movieQueue.length?movieQueue.map(item=><MovieRow key={item.key} item={item} onPress={()=>open(item)} trailing={<WatchCircle disabled={syncBusy||!!(item.released&&item.released>today())} label={'Mark '+item.title+' as watched'} onMark={()=>log(item,null,today(),true)}/>}/>):fromAccount&&!remote&&syncBusy?null:<Empty title="Your movie watchlist is empty" copy="Save movies from Explore or Search." action="Explore movies" onPress={()=>{setExploreMedia('MOVIES');go('Explore');}}/>}<SectionHeading>RECENTLY WATCHED</SectionHeading>{recentMovies.length?recentMovies.map(row=><MovieRow key={row.id} item={row.item} caption={row.day+' · Watched'} onPress={()=>open(row.item)} trailing={<Txt style={{color:accent,fontSize:24}}>✓</Txt>}/>) :<Meta>No movies logged yet.</Meta>}</MediaTransition></>;
    const checkIn=<>
    {isSeries(state.checkIn?.item)&&canShow(state.checkIn.item)&&<EpisodeCard><Meta>NOW WATCHING ON THIS DEVICE</Meta><HeadText title={state.checkIn.item.title}/><Meta>{state.checkIn.episode?.name||'Episode'} · Local check-in</Meta><View style={[s.row,{gap:8}]}><Btn text="Log as watched" onPress={()=>log(state.checkIn.item,state.checkIn.episode)}/><Btn text="End check-in" onPress={()=>change({type:'clearCheckIn'})}/></View></EpisodeCard>}
 </>;
@@ -1063,7 +1064,7 @@ function TrakyApp(){
     upNextLoading?null:<Meta>No scheduled releases found for your saved shows.</Meta>}
 </>;
    const recent=<>
-   <Head>RECENTLY WATCHED</Head>{recentShows.length?recentShows.map(e=><MovieRow item={e.item} key={e.id} onPress={()=>{open(e.item);setEpisode(e.episode);}} caption={`${code(e.episode)} · ${e.episode.name||'Episode'} · ${e.day}`} trailing={<Txt style={{color:accent,fontSize:24}}>✓</Txt>}/>):fromAccount&&!remote&&syncBusy?null:<Meta>No TV episodes logged yet.</Meta>}</>;
+   <SectionHeading>RECENTLY WATCHED</SectionHeading>{recentShows.length?recentShows.map(e=><MovieRow item={e.item} key={e.id} onPress={()=>{open(e.item);setEpisode(e.episode);}} caption={`${code(e.episode)} · ${e.episode.name||'Episode'} · ${e.day}`} trailing={<Txt style={{color:accent,fontSize:24}}>✓</Txt>}/>):fromAccount&&!remote&&syncBusy?null:<Meta>No TV episodes logged yet.</Meta>}</>;
    return <>{!iosButtons&&<Head>HOME</Head>}<MediaSegment selected={homeMedia} onSelect={setHomeMedia}/><MediaTransition selected={homeMedia}>{checkIn}{compactHome&&!twoPane?<>{queue}{recent}</>:twoPane?
      <View style={s.tabletColumns}>
       <View style={[s.tabletSection,s.tabletMain]}><Head>Continue watching</Head>{queue}</View>
