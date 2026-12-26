@@ -20,7 +20,7 @@
         }
       ]
     ],
-    "version": "1.0.17",
+    "version": "1.0.18",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "platforms": [
@@ -32,13 +32,13 @@
     "ios": {
       "userInterfaceStyle": "automatic",
       "supportsTablet": true,
-      "buildNumber": "42",
+      "buildNumber": "43",
       "bundleIdentifier": "app.cueboard.preview",
       "icon": "./assets/traky-ios-icon.png"
     },
     "android": {
       "package": "app.cueboard.preview",
-      "versionCode": 42,
+      "versionCode": 43,
       "icon": "./assets/traky-ios-icon.png",
       "intentFilters": [
         {

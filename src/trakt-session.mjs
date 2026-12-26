@@ -1,4 +1,4 @@
-import {calendarPath} from "./calendar.mjs";
+import {loadCalendar} from "./calendar.mjs";
 import {movieCalendarPath} from './movies.mjs';
 import {historyPath} from "./history.mjs";
 // Adapter for a future authenticated transport. No secrets or tokens are stored by Traky.
@@ -29,7 +29,7 @@ export function makeTraktSession(request) {
   },
   upNext:(page=1,limit=20)=>endpoint(`/sync/progress/up_next?page=${page}&limit=${limit}&extended=full&include_stats=true`),
   showProgress:id=>endpoint('/shows/'+encodeURIComponent(id)+'/progress/watched?hidden=false&specials=false'),
-  calendar:(now)=>endpoint(calendarPath('my',now)),
+  calendar:(now)=>loadCalendar(endpoint,'my',now),
   movieCalendar:(now)=>endpoint(movieCalendarPath('my',now)),
   movieDetails:id=>endpoint('/movies/'+encodeURIComponent(id)+'?extended=full,images'),
   movieHistoryAt:(startAt,endAt)=>endpoint('/sync/history/movies?'+new URLSearchParams({page:'1',limit:'100',start_at:startAt,end_at:endAt,extended:'full'})),

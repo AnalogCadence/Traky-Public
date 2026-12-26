@@ -22,7 +22,7 @@ import {addHistoryPage,combineWatches,recentMediaWatches,tvWatchTotal,tvWatchMin
 import {showPreference,showVisible} from './src/show-preferences.mjs';
 import {followedForUpNext,traktNextEpisode,upNextRows,traktQueue,traktUpNextRows,loadDirectUpNext} from './src/up-next.mjs';
 import {mediaUrl,traktImageUrl,cachedArtwork} from './src/artwork.mjs';
-import {calendarPath,calendarWatchProgress,readCalendar,displayRelease,episodeAirLabel,groupCalendarEpisodes,personalDays,globalDays} from './src/calendar.mjs';
+import {loadCalendar,calendarWatchProgress,displayRelease,episodeAirLabel,groupCalendarEpisodes,personalDays,globalDays} from './src/calendar.mjs';
 import {tabletLayout} from './src/tablet-layout.mjs';
 import {profileDisplayKey,profileDisplayEnabled,readProfileDetails} from './src/trakt-profile.mjs';
 import {statsWindow,summarizeViewing,viewingSeries,accountViewing,statsLog,rankedTraktShows,historyRowId,watchedShowRowId,collectViewingPages} from './src/viewing-stats.mjs';
@@ -329,8 +329,8 @@ function useReleaseCalendar(scope,enabled,session,retry,movies=false){
   request.current=ac;
   if(!keepRows)setResult({session,retry,loading:true,error:'',rows:[]});
   try{
-   const data=await (movies?(scope==='all'?trakt(movieCalendarPath('all',now,globalDays),ac.signal):session.movieCalendar(now)):(scope==='all'?trakt(calendarPath('all',now),ac.signal):session.calendar(now)));
-   if(!ac.signal.aborted)setResult({session,retry,loading:false,error:'',rows:movies?readMovieCalendar(data,now):readCalendar(data,now)});
+   const data=await (movies?(scope==='all'?trakt(movieCalendarPath('all',now,globalDays),ac.signal):session.movieCalendar(now)):(scope==='all'?loadCalendar(path=>trakt(path,ac.signal),'all',now):session.calendar(now)));
+   if(!ac.signal.aborted)setResult({session,retry,loading:false,error:!movies&&data.partial?'Some releases couldn’t refresh. Pull down to retry.':'',rows:movies?readMovieCalendar(data,now):data.rows});
   }catch(e){
    if(!ac.signal.aborted){
     const error=e.status===401?'Reconnect Trakt in Settings to see your releases.':'Could not load the release calendar.';

@@ -6,6 +6,34 @@ export function calendarPath(scope,now=new Date()){
  const mine=scope!=='all';
  return `/calendars/${mine?'my':'all'}/shows/${start}/${mine?personalDays:globalDays}?extended=full`;
 }
+// Trakt may index an episode by its streaming premiere day even when first_aired
+// is the later television broadcast. Fetch a separate lookback so the normal
+// 7/30-day forward request stays within the existing supported window.
+export const calendarLookbackDays=7;
+export function calendarLookbackPath(scope,now=new Date()){
+ const start=new Date(+now-calendarLookbackDays*86400000).toISOString().slice(0,10);
+ return `/calendars/${scope==='all'?'all':'my'}/shows/${start}/${calendarLookbackDays}?extended=full`;
+}
+export async function loadCalendar(request,scope,now=new Date()){
+ const [current,previous]=await Promise.all([
+  request(calendarPath(scope,now)),
+  Promise.resolve().then(()=>request(calendarLookbackPath(scope,now))).catch(()=>null),
+ ]);
+ if(!Array.isArray(current))throw new Error('Invalid calendar response.');
+ const partial=!Array.isArray(previous);
+ // A current-window record is authoritative even when already aired.
+ // Do not revive such an episode from an older, inconsistent calendar slot.
+ const key=row=>{
+  const m=row?.show,e=row?.episode,iso=row?.first_aired??e?.first_aired;
+  if(!m?.ids?.trakt||!m.title||!Number.isInteger(e?.season)||e.season<0||!Number.isInteger(e?.number)||e.number<1)return null;
+  const dateOnly=typeof iso==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(iso);
+  if(!Number.isFinite(dateOnly?utcDay(iso):Date.parse(iso)))return null;
+  return e.ids?.trakt?'episode:'+e.ids.trakt:`${m.ids.trakt}/${e.season}/${e.number}`;
+ };
+ const primaryKeys=new Set(current.map(key).filter(Boolean));
+ const backfill=partial?[]:previous.filter(row=>!primaryKeys.has(key(row)));
+ return {rows:readCalendar([...current,...backfill],now),partial};
+}
 export function readCalendar(rows,now=new Date()){
  if(!Array.isArray(rows))throw new Error('Invalid calendar response.');
  const seen=new Set();
